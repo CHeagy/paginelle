@@ -47,6 +47,11 @@ private final class InlineEditor {
     let kind: Kind
     let page: PDFPage
     let field: NSTextField
+    /// Where new text's baseline starts, in page space.
+    var origin: CGPoint {
+        if case .newText(let p) = kind { return p }
+        return .zero
+    }
     let pageRect: CGRect
     let pageFontSize: CGFloat
     let baseFont: NSFont
@@ -358,7 +363,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             }
         case .contentEmpty(let page, let start, let viewStart):
             if hypot(p.x - viewStart.x, p.y - viewStart.y) < 3 {
-                beginEditing(.newText(CGPoint(x: start.x, y: start.y - controller.newTextSize * 0.35)), on: page)
+                let down = PageGeometry.pageVector(CGVector(dx: 0, dy: -controller.newTextSize * 0.35), on: page)
+                beginEditing(.newText(CGPoint(x: start.x + down.dx, y: start.y + down.dy)), on: page)
             }
         case .crop(let page, let start, let end):
             cropMode = false
@@ -486,7 +492,11 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
     }
 
-    private func nudge(dx: CGFloat, dy: CGFloat) {
+    /// Moves the selection by (dx, dy) as shown on screen.
+    private func nudge(dx shownDX: CGFloat, dy shownDY: CGFloat) {
+        let page = controller.selectedAnnotation?.page ?? controller.contentSelection?.page
+        let v = page.map { PageGeometry.pageVector(CGVector(dx: shownDX, dy: shownDY), on: $0) } ?? CGVector(dx: shownDX, dy: shownDY)
+        let dx = v.dx, dy = v.dy
         if let a = controller.selectedAnnotation {
             controller.setBounds(a, from: a.bounds, to: a.bounds.offsetBy(dx: dx, dy: dy), actionName: "Move")
         } else if let sel = controller.contentSelection {
@@ -617,8 +627,14 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         if let editor = field.currentEditor() {
             let count = (field.stringValue as NSString).length
             var loc = count
-            if let click = clickAt, case .line(let line) = kind, line.bounds.width > 0 {
-                let frac = (click.x - line.bounds.minX) / line.bounds.width
+            if let click = clickAt, case .line(let line) = kind {
+                // How far along the baseline the click was.
+                let a = line.angle * .pi / 180
+                let dir = CGVector(dx: cos(a), dy: sin(a))
+                let b = line.bounds
+                let length = abs(dir.dx) >= abs(dir.dy) ? b.width : b.height
+                let along = (click.x - line.baselineStart.x) * dir.dx + (click.y - line.baselineStart.y) * dir.dy
+                let frac = length > 0 ? along / length : 1
                 loc = max(0, min(count, Int((frac * CGFloat(count)).rounded())))
             }
             editor.selectedRange = NSRange(location: loc, length: 0)
@@ -631,17 +647,43 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let scale = pdfView.scaleFactor
         let font = NSFont(descriptor: ed.baseFont.fontDescriptor, size: max(4, ed.pageFontSize * scale)) ?? ed.baseFont
         if ed.field.font != font { ed.field.font = font }
-        var r = pdfView.overlayRect(ed.pageRect, on: ed.page)
+        let r = pdfView.overlayRect(ed.pageRect, on: ed.page)
         if case .freeText = ed.kind {
+            ed.field.frameCenterRotation = 0
             ed.field.frame = r
             return
         }
+        // Lay the field along the text as it appears on screen: `angle` is
+        // the baseline's direction on screen, `start` the middle of the text's
+        // height where it begins, and `length` how long the text is now.
+        let angle: Double
+        let start: CGPoint
+        let length: CGFloat
+        let up = CGFloat(ed.pageFontSize * 0.35) * scale
+        switch ed.kind {
+        case .line(let line):
+            angle = PageGeometry.shownAngle(line.angle, on: ed.page)
+            let a = angle * .pi / 180
+            let dir = CGVector(dx: cos(a), dy: sin(a))
+            length = abs(dir.dx) >= abs(dir.dy) ? r.width : r.height
+            start = CGPoint(x: r.midX - dir.dx * length / 2, y: r.midY - dir.dy * length / 2)
+        default:
+            // New text reads upright on screen and starts at the click.
+            angle = 0
+            length = r.width
+            let base = pdfView.overlayPoint(ed.origin, on: ed.page)
+            start = CGPoint(x: base.x, y: base.y + up)
+        }
+        let a = angle * .pi / 180
+        let dir = CGVector(dx: cos(a), dy: sin(a))
         let textWidth = (ed.field.stringValue as NSString).size(withAttributes: [.font: font]).width + font.pointSize
-        r.size.width = max(r.width + 6, textWidth, 40)
+        let w = max(length + 6, textWidth, 40)
         let h = ceil(font.ascender - font.descender + 4)
-        r.origin.y = r.midY - h / 2
-        r.size.height = h
-        ed.field.frame = r.offsetBy(dx: -3, dy: 0)
+        // The field starts 3 pt before the text; place its centre accordingly.
+        let centre = CGPoint(x: start.x + dir.dx * (w / 2 - 3), y: start.y + dir.dy * (w / 2 - 3))
+        ed.field.frameCenterRotation = 0
+        ed.field.frame = CGRect(x: centre.x - w / 2, y: centre.y - h / 2, width: w, height: h).integral
+        ed.field.frameCenterRotation = CGFloat(angle)
     }
 
     func controlTextDidChange(_ obj: Notification) { layoutInlineEditor() }

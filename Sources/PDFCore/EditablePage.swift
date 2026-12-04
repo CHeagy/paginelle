@@ -86,12 +86,18 @@ public final class EditablePage {
 
     /// Adds new text with its first baseline starting at `origin` (page
     /// coordinates). Lines in `text` are separated by newlines.
-    public func addText(_ text: String, at origin: CGPoint, fontName: String, size: Double, color: RGBColor) throws -> Data {
+    /// Adds new text with its first baseline starting at `origin`. `angle`
+    /// turns the baseline anticlockwise, in degrees; pass a page's /Rotate
+    /// value to have the text read upright when the page is shown rotated.
+    public func addText(_ text: String, at origin: CGPoint, fontName: String, size: Double, color: RGBColor, angle: Double = 0) throws -> Data {
         let ctx = EditContext(page: self)
         let font = CTFontCreateWithName(fontName as CFString, CGFloat(size), nil)
+        let turn = CGAffineTransform(rotationAngle: angle * .pi / 180)
         var s = "q BT 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr \(EditablePage.rgOp(color))\n"
         for (i, lineText) in text.components(separatedBy: .newlines).enumerated() where !lineText.isEmpty {
-            let start = CGAffineTransform(translationX: origin.x, y: origin.y - Double(i) * size * 1.2)
+            // Each line starts one line height further "down" the text.
+            let step = CGPoint(x: 0, y: -Double(i) * size * 1.2).applying(turn)
+            let start = turn.concatenating(CGAffineTransform(translationX: origin.x + step.x, y: origin.y + step.y))
             s += try ctx.typeset(lineText, font: font, tfSize: size, hScale: 1, startTm: start, unitIndex: 0)
         }
         s += "ET Q"

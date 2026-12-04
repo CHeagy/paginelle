@@ -464,7 +464,9 @@ struct LineInspector: View {
                 Button("Apply") { apply() }.keyboardShortcut(.defaultAction).disabled(line.notEditableReason != nil)
             }
             Section(title: "Position") {
-                Text(String(format: "x %.1f   y %.1f   (%.1f° )", line.baselineStart.x, line.baselineStart.y, line.angle))
+                // Where the baseline starts and which way it runs, as shown.
+                let start = line.baselineStart.applying(PageGeometry.shownTransform(for: page))
+                Text(String(format: "x %.1f   y %.1f   (%.1f°)", start.x, start.y, PageGeometry.shownAngle(line.angle, on: page)))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Text("Drag the text on the page to move it, or use the arrow keys.").font(.caption).foregroundStyle(.secondary)
             }

@@ -28,6 +28,23 @@ enum PageGeometry {
         rect.applying(shownTransform(for: page).inverted()).standardized
     }
 
+    /// A direction or distance given as shown (x right, y up on screen),
+    /// expressed in page space.
+    static func pageVector(_ v: CGVector, on page: PDFPage) -> CGVector {
+        var t = shownTransform(for: page)
+        t.tx = 0; t.ty = 0
+        let p = CGPoint(x: v.dx, y: v.dy).applying(t.inverted())
+        return CGVector(dx: p.x, dy: p.y)
+    }
+
+    /// An angle in page space (degrees anticlockwise) as it appears on screen.
+    static func shownAngle(_ degrees: Double, on page: PDFPage) -> Double {
+        var a = degrees - Double(page.rotation)
+        while a <= -180 { a += 360 }
+        while a > 180 { a -= 360 }
+        return a
+    }
+
     /// The visible page's size as shown.
     static func shownSize(of page: PDFPage) -> CGSize {
         let crop = page.bounds(for: .cropBox)

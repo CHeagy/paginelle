@@ -193,6 +193,16 @@ func pageText(_ data: Data) -> String {
     #expect(abs((added?.baselineStart.x ?? 0) - 100) < 0.01)
     #expect(reread.lines.contains { $0.text == "and a second one" })
 
+    // Text added at an angle keeps its start point, reads at that angle, and
+    // its second line steps sideways across the page rather than down it.
+    let angled = try EditablePage(data: page.addText("Upright\nNext", at: CGPoint(x: 300, y: 200),
+        fontName: "Helvetica", size: 12, color: RGBColor(r: 0, g: 0, b: 0), angle: 90))
+    let first = angled.lines.first { $0.text == "Upright" }
+    #expect(abs((first?.angle ?? 0) - 90) < 0.01)
+    #expect(abs((first?.baselineStart.x ?? 0) - 300) < 0.01 && abs((first?.baselineStart.y ?? 0) - 200) < 0.01)
+    let second = angled.lines.first { $0.text == "Next" }
+    #expect(abs((second?.baselineStart.x ?? 0) - 314.4) < 0.01 && abs((second?.baselineStart.y ?? 0) - 200) < 0.01)
+
     // A PNG with transparency.
     let img = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { r in
         NSColor.red.withAlphaComponent(0.5).setFill(); r.fill(); return true

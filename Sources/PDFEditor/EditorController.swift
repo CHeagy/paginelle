@@ -356,10 +356,13 @@ final class EditorController {
     func addText(_ text: String, at point: CGPoint, on page: PDFPage) {
         let c = newTextColor.usingColorSpace(.deviceRGB) ?? .black
         let color = RGBColor(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent))
+        // Turn the text with the page's rotation so it reads upright on screen.
+        let angle = Double(page.rotation)
         if let newPage = editContent(of: page, actionName: "Add Text", {
-            try $0.addText(text, at: point, fontName: newTextFontName, size: newTextSize, color: color)
+            try $0.addText(text, at: point, fontName: newTextFontName, size: newTextSize, color: color, angle: angle)
         }) {
-            reselectLine(on: newPage, near: CGPoint(x: point.x + 2, y: point.y + newTextSize * 0.3))
+            let along = PageGeometry.pageVector(CGVector(dx: 2, dy: newTextSize * 0.3), on: newPage)
+            reselectLine(on: newPage, near: CGPoint(x: point.x + along.dx, y: point.y + along.dy))
         }
     }
 

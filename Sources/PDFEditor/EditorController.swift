@@ -55,6 +55,14 @@ final class EditorController {
     var currentPageIndex = 0
     var selectedPageIndexes = IndexSet()
 
+    // Tab order editing: where the next click-to-sequence click goes, and the
+    // stop the pointer is over in the inspector's list.
+    var tabSequenceNext = 0
+    @ObservationIgnored var tabSequencePage: ObjectIdentifier?
+    var tabOrderHover: ObjectIdentifier? {
+        didSet { if oldValue != tabOrderHover { onOverlayChanged?() } }
+    }
+
     // Defaults for new items.
     var strokeColor: NSColor = .systemRed
     var fillColor: NSColor? = nil
@@ -318,6 +326,10 @@ final class EditorController {
         }
         pdf.removePage(at: index)
         pdf.insert(new, at: index)
+        // The new page object is the same page as far as tab order goes.
+        let (oldID, newID) = (ObjectIdentifier(old), ObjectIdentifier(new))
+        if let s = document.fileTabSettings[oldID] { document.fileTabSettings[newID] = s }
+        if document.customTabOrderPages.contains(oldID) { document.customTabOrderPages.insert(newID) }
         if let scroll { pdfView?.scrollPosition = scroll }
         undoManager?.registerUndo(withTarget: self) { $0.swap(new, for: old, actionName: actionName) }
         undoManager?.setActionName(actionName)

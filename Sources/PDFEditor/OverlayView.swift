@@ -78,6 +78,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         didSet {
             guard oldValue != cropMode else { return }
             cropHoverPage = nil
+            pdfView?.updateGestureRecognizers()
             if !cropMode, case .crop = drag { drag = .none }
             window?.invalidateCursorRects(for: self)
             if cropMode, let window {
@@ -137,7 +138,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     override func resetCursorRects() {
         let cursor: NSCursor
         switch controller.tool {
-        case .browse, .select: cursor = .arrow
+        case .browse, .select, .tabOrder: cursor = .arrow
         case .editContent, .highlight, .underline, .strikeout: cursor = .iBeam
         default: cursor = .crosshair
         }
@@ -201,6 +202,16 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         switch controller.tool {
         case .browse:
             break
+        case .tabOrder:
+            // Click fields in order; Option-click to carry on after a field.
+            if let a = page.annotations.reversed().first(where: { $0.isWidget && $0.bounds.insetBy(dx: -2, dy: -2).contains(pp) }) {
+                if event.modifierFlags.contains(.option) {
+                    controller.continueTabOrder(after: a, on: page)
+                } else {
+                    controller.placeNextInTabOrder(a, on: page)
+                }
+            }
+            drag = .none
         case .select:
             if let a = controller.selectedAnnotation, let ap = a.page {
                 if a.isLine {
@@ -430,6 +441,18 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 needsDisplay = true
             }
             NSCursor.crosshair.set()
+            return
+        }
+        if controller.tool == .tabOrder {
+            var hovered: ObjectIdentifier?
+            if let pg = pdfView.page(atOverlayPoint: p) {
+                let pp = pdfView.pagePoint(p, on: pg)
+                if let a = pg.annotations.reversed().first(where: { $0.isWidget && $0.bounds.insetBy(dx: -2, dy: -2).contains(pp) }) {
+                    hovered = controller.tabStops(on: pg).first(where: { $0.widgets.contains(a) })?.id
+                }
+            }
+            controller.tabOrderHover = hovered
+            (hovered == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
             return
         }
         guard controller.tool == .editContent else { return }
@@ -776,7 +799,9 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         guard let pdfView else { return }
         let accent = NSColor.controlAccentColor
 
-        if controller.tool == .editContent && !cropMode {
+        if controller.tool == .tabOrder {
+            drawTabOrder(accent: accent)
+        } else if controller.tool == .editContent && !cropMode {
             drawContentBoxes(accent: accent)
         } else if let a = controller.selectedAnnotation, let page = a.page {
             drawAnnotationSelection(a, on: page, accent: accent)
@@ -862,6 +887,78 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         if cropMode {
             drawBanner("Drag across a page to choose the area to keep. Press Esc to cancel.")
         }
+    }
+
+    /// Tab order mode: each field outlined with its number, and the path Tab
+    /// takes from one to the next.
+    private func drawTabOrder(accent: NSColor) {
+        for page in pdfView.visiblePages {
+            let stops = controller.tabStops(on: page)
+            guard !stops.isEmpty else { continue }
+            // The route, drawn first so badges sit on top of it.
+            let centres = stops.map { s -> CGPoint in
+                let r = pdfView.overlayRect(s.bounds, on: page)
+                return CGPoint(x: r.midX, y: r.midY)
+            }
+            let route = NSBezierPath()
+            route.lineWidth = 1.5
+            route.setLineDash([5, 4], count: 2, phase: 0)
+            for (i, c) in centres.enumerated() { i == 0 ? route.move(to: c) : route.line(to: c) }
+            accent.withAlphaComponent(0.55).setStroke()
+            route.stroke()
+            for (a, b) in zip(centres, centres.dropFirst()) { drawArrowHead(from: a, to: b, colour: accent.withAlphaComponent(0.7)) }
+
+            for (i, stop) in stops.enumerated() {
+                let hovered = controller.tabOrderHover == stop.id
+                for w in stop.widgets {
+                    let r = pdfView.overlayRect(w.bounds, on: page)
+                    accent.withAlphaComponent(hovered ? 0.28 : 0.1).setFill()
+                    r.fill()
+                    let outline = NSBezierPath(rect: r.insetBy(dx: -1, dy: -1))
+                    outline.lineWidth = hovered ? 2.5 : 1.5
+                    accent.setStroke()
+                    outline.stroke()
+                }
+                // Number badge at the top-left of the first widget as shown.
+                let r = pdfView.overlayRect(stop.first.bounds, on: page)
+                drawTabBadge("\(i + 1)", at: CGPoint(x: r.minX, y: r.maxY), accent: accent, emphasised: hovered)
+            }
+        }
+        if let page = pdfView.currentPage, !controller.tabStops(on: page).isEmpty {
+            drawBanner("Click fields in the order Tab should visit them. Next click: \(controller.nextTabNumber(on: page)).  Option-click to carry on after a field.")
+        }
+    }
+
+    private func drawTabBadge(_ text: String, at corner: CGPoint, accent: NSColor, emphasised: Bool) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let d = max(18, size.width + 8)
+        let badge = CGRect(x: corner.x - d / 2, y: corner.y - d / 2, width: d, height: 18)
+        (emphasised ? NSColor.systemOrange : accent).setFill()
+        NSBezierPath(roundedRect: badge, xRadius: 9, yRadius: 9).fill()
+        NSColor.white.setStroke()
+        let ring = NSBezierPath(roundedRect: badge, xRadius: 9, yRadius: 9)
+        ring.lineWidth = 1.5
+        ring.stroke()
+        (text as NSString).draw(at: CGPoint(x: badge.midX - size.width / 2, y: badge.midY - size.height / 2), withAttributes: attrs)
+    }
+
+    private func drawArrowHead(from a: CGPoint, to b: CGPoint, colour: NSColor) {
+        let len = hypot(b.x - a.x, b.y - a.y)
+        guard len > 24 else { return }
+        // Put the head at the middle of the segment, pointing along it.
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        let tip = CGPoint(x: (a.x + b.x) / 2 + ux * 5, y: (a.y + b.y) / 2 + uy * 5)
+        let head = NSBezierPath()
+        head.move(to: tip)
+        head.line(to: CGPoint(x: tip.x - ux * 9 - uy * 5, y: tip.y - uy * 9 + ux * 5))
+        head.line(to: CGPoint(x: tip.x - ux * 9 + uy * 5, y: tip.y - uy * 9 - ux * 5))
+        head.close()
+        colour.setFill()
+        head.fill()
     }
 
     /// A pill at the top of the visible area explaining the current mode.

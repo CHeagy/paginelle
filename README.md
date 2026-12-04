@@ -33,6 +33,7 @@ swift test
 | **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
 | **Page images** | Select, move, resize or delete images drawn on the page. Insert new images from a file, or drop one on the page. |
 | **Form fields** | Text fields, checkboxes, radio buttons, drop-downs, list boxes and push buttons. Set name, tooltip, read-only, required, default value, max length, multi-line, comb, alignment, choices, export values and appearance. |
+| **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
 | **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
 | **Document** | Title, author, subject and keywords. Opens password-protected files and keeps the password when saving. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
@@ -66,6 +67,18 @@ Supported encodings include simple fonts (the standard encodings,
 `/Differences` and the Adobe glyph list), composite Type0 fonts with CMaps,
 ToUnicode maps and Type3 fonts. Supported filters: Flate (with PNG and TIFF
 predictors), ASCIIHex, ASCII85, RunLength and LZW.
+
+## How tab order is saved
+
+PDF viewers tab through a page's fields in the order of its `/Annots`
+array, unless the page has a `/Tabs` entry telling them to go by rows (`R`),
+columns (`C`) or the document's structure (`S`). The app reorders the page's
+widgets in `/Annots` (other annotations stay where they are), and when you
+change a page whose file says `R`, `C` or `S`, it removes `/Tabs` from that
+page on save with an incremental update, so viewers follow your order. Until
+you change such a page, the inspector shows the order the file asks for.
+Password-protected files keep their `/Tabs` entries, because the engine
+can't rewrite their encrypted objects.
 
 ## Limits
 

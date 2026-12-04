@@ -4,6 +4,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     case browse, select, editContent
     case textBox, note, highlight, underline, strikeout, ink, rectangle, oval, line, arrow, link
     case textField, checkbox, radio, dropdown, listBox, button
+    case tabOrder
 
     var id: Int { rawValue }
 
@@ -29,6 +30,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .dropdown: return "Dropdown"
         case .listBox: return "List Box"
         case .button: return "Push Button"
+        case .tabOrder: return "Tab Order"
         }
     }
 
@@ -54,6 +56,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .dropdown: return "chevron.up.chevron.down"
         case .listBox: return "list.bullet.rectangle"
         case .button: return "button.horizontal"
+        case .tabOrder: return "list.number"
         }
     }
 
@@ -61,7 +64,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .browse, .select, .editContent: return .mode
-        case .textField, .checkbox, .radio, .dropdown, .listBox, .button: return .form
+        case .textField, .checkbox, .radio, .dropdown, .listBox, .button, .tabOrder: return .form
         default: return .markup
         }
     }
@@ -99,6 +102,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .ink: return "Drag to draw freehand."
         case .note: return "Click to add a note."
         case .line, .arrow: return "Drag to draw."
+        case .tabOrder: return "Click form fields in the order Tab should visit them."
         default: return "Click to place, or drag to set the size."
         }
     }

@@ -11,7 +11,9 @@ struct InspectorView: View {
         let _ = c.revision
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let a = c.selectedAnnotation {
+                if c.tool == .tabOrder {
+                    TabOrderInspector(c: c)
+                } else if let a = c.selectedAnnotation {
                     AnnotationInspector(c: c, a: a)
                         .id(ObjectIdentifier(a))
                 } else if let sel = c.contentSelection {
@@ -765,6 +767,165 @@ struct FindReplaceView: View {
         } else {
             lastSelection = nil
             status = "No more matches."
+        }
+    }
+}
+
+// MARK: - Tab order
+
+/// The current page's tab order as a list: drag rows to reorder, or sort
+/// the fields by rows or columns.
+struct TabOrderInspector: View {
+    let c: EditorController
+    /// The row being dragged and how far it has moved.
+    @State private var drag: (id: ObjectIdentifier, dy: CGFloat)?
+    private let rowHeight: CGFloat = 24
+
+    var body: some View {
+        let _ = c.revision
+        let _ = c.tabSequenceNext
+        if let page = c.pdf.page(at: min(c.currentPageIndex, max(0, c.pdf.pageCount - 1))) {
+            let stops = c.tabStops(on: page)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Tab Order").font(.title3.weight(.semibold))
+                Text("Page \(c.pdf.index(for: page) + 1) · \(stops.count) field\(stops.count == 1 ? "" : "s")")
+                    .font(.caption).foregroundStyle(.secondary)
+                if stops.isEmpty {
+                    Text("This page has no form fields. Tab order applies page by page, so go to a page with fields.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let setting = c.fileTabSetting(for: page) {
+                        Text(settingNote(setting))
+                            .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Click fields on the page in the order Tab should visit them; the next click becomes #\(c.nextTabNumber(on: page)). Option-click a field to carry on after it. Drag rows below, or right-click one, to fine-tune.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("By Rows") { c.sortTabOrder(by: .rows, on: page) }
+                            .help("Top to bottom, left to right within each row, as the page is shown")
+                        Button("By Columns") { c.sortTabOrder(by: .columns, on: page) }
+                            .help("Left to right, top to bottom within each column, as the page is shown")
+                        Button("Start Over") { c.restartTabSequence() }
+                            .help("Make the next click field #1 again")
+                    }
+                    .controlSize(.small)
+                    stopList(stops, page: page)
+                }
+            }
+        }
+    }
+
+    /// The stops as rows that can be dragged into a new order. The dragged
+    /// row follows the pointer and the others slide out of its way.
+    private func stopList(_ stops: [TabStop], page: PDFPage) -> some View {
+        let from = drag.flatMap { d in stops.firstIndex { $0.id == d.id } }
+        let to = from.map { f in max(0, min(stops.count - 1, f + Int((drag!.dy / rowHeight).rounded()))) }
+        let list = VStack(spacing: 0) {
+            ForEach(Array(stops.enumerated()), id: \.element.id) { i, stop in
+                let dragged = i == from
+                row(i, stop, page: page)
+                    .frame(height: rowHeight)
+                    .padding(.horizontal, 6)
+                    .background(dragged ? Color(nsColor: .selectedContentBackgroundColor).opacity(0.35)
+                                : (i.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.04)))
+                    .offset(y: offset(of: i, from: from, to: to))
+                    .zIndex(dragged ? 1 : 0)
+                    .shadow(color: .black.opacity(dragged ? 0.25 : 0), radius: 3, y: 1)
+                    .animation(.easeOut(duration: 0.12), value: to)
+                    .gesture(
+                        DragGesture(minimumDistance: 3)
+                            .onChanged { v in
+                                drag = (stop.id, v.translation.height)
+                                c.tabOrderHover = stop.id
+                            }
+                            .onEnded { _ in
+                                if let from, let to, from != to {
+                                    c.moveTabStops(from: [from], to: to > from ? to + 1 : to, on: page)
+                                }
+                                drag = nil
+                            }
+                    )
+                    .contextMenu { menu(i, count: stops.count, page: page) }
+            }
+        }
+        .padding(.vertical, 4)
+        let box = RoundedRectangle(cornerRadius: 6)
+        let height = CGFloat(stops.count) * rowHeight + 8
+        return Group {
+            if height > 460 {
+                ScrollView { list }.frame(height: 460)
+            } else {
+                list
+            }
+        }
+        .background(box.fill(Color(nsColor: .controlBackgroundColor)))
+        .clipShape(box)
+        .overlay(box.stroke(Color.secondary.opacity(0.3)).allowsHitTesting(false))
+    }
+
+    /// While a row is dragged, the rows it passes move one place towards
+    /// where it came from.
+    private func offset(of i: Int, from: Int?, to: Int?) -> CGFloat {
+        guard let from, let to, let drag else { return 0 }
+        if i == from { return drag.dy }
+        if from < to, i > from, i <= to { return -rowHeight }
+        if to < from, i >= to, i < from { return rowHeight }
+        return 0
+    }
+
+    @ViewBuilder
+    private func menu(_ i: Int, count: Int, page: PDFPage) -> some View {
+        Button("Move to Start") { c.moveTabStops(from: [i], to: 0, on: page) }.disabled(i == 0)
+        Button("Move Up") { c.moveTabStops(from: [i], to: i - 1, on: page) }.disabled(i == 0)
+        Button("Move Down") { c.moveTabStops(from: [i], to: i + 2, on: page) }.disabled(i == count - 1)
+        Button("Move to End") { c.moveTabStops(from: [i], to: count, on: page) }.disabled(i == count - 1)
+        Divider()
+        Button("Continue After This Field") {
+            let stops = c.tabStops(on: page)
+            if stops.indices.contains(i) { c.continueTabOrder(after: stops[i].first, on: page) }
+        }
+    }
+
+    private func row(_ i: Int, _ stop: TabStop, page: PDFPage) -> some View {
+        HStack(spacing: 8) {
+            Text("\(i + 1)")
+                .font(.caption.monospacedDigit().weight(.bold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 20, minHeight: 18)
+                .background(Capsule().fill(c.tabOrderHover == stop.id ? Color.orange : Color.accentColor))
+            Image(systemName: symbol(for: stop.first)).foregroundStyle(.secondary).frame(width: 16)
+            Text(stop.name).lineLimit(1).truncationMode(.middle)
+            if stop.widgets.count > 1 {
+                Text("\(stop.widgets.count) buttons").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { c.tabOrderHover = stop.id } else if c.tabOrderHover == stop.id { c.tabOrderHover = nil }
+        }
+        .onTapGesture { c.pdfView?.go(to: stop.bounds, on: page) }
+        .help("\(stop.first.kind): click to show it on the page, drag to reorder, or right-click for more")
+    }
+
+    private func symbol(for a: PDFAnnotation) -> String {
+        switch a.kind {
+        case "Text Field": return Tool.textField.symbol
+        case "Checkbox": return Tool.checkbox.symbol
+        case "Radio Button": return Tool.radio.symbol
+        case "Dropdown": return Tool.dropdown.symbol
+        case "List Box": return Tool.listBox.symbol
+        case "Push Button": return Tool.button.symbol
+        case "Signature Field": return "signature"
+        default: return "rectangle.dashed"
+        }
+    }
+
+    private func settingNote(_ setting: String) -> String {
+        switch setting {
+        case "R": return "This file tells viewers to tab through this page by rows, so that is the order shown. Changing it switches the page to your own order."
+        case "C": return "This file tells viewers to tab through this page by columns, so that is the order shown. Changing it switches the page to your own order."
+        default: return "This file tells viewers to follow the document's structure on this page, which can differ from the order shown. Changing it switches the page to your own order."
         }
     }
 }

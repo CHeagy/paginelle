@@ -51,7 +51,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         sidebarItem.maximumThickness = 260
         let centerItem = NSSplitViewItem(viewController: center)
         centerItem.minimumThickness = 360
-        inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
+        inspectorItem = NSSplitViewItem(inspectorWithViewController: BelowTitlebarController(inspector))
         inspectorItem.minimumThickness = 260
         inspectorItem.maximumThickness = 360
         split.addSplitViewItem(sidebarItem)
@@ -378,5 +378,37 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     func windowWillClose(_ notification: Notification) {
         controller.commitPendingEdits()
+    }
+}
+
+/// Holds a view controller's view below the title bar instead of under it.
+///
+/// An inspector item extends under the title bar, and SwiftUI then draws
+/// the inspector's content lower than it hit-tests it, by about the title
+/// bar's height: hover, tap and drag land on the wrong rows. Keeping the
+/// hosting view out of the title bar leaves it no inset to get wrong.
+final class BelowTitlebarController: NSViewController {
+    private let content: NSViewController
+
+    init(_ content: NSViewController) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let container = NSView()
+        addChild(content)
+        let v = content.view
+        v.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
+            v.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            v.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            v.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        view = container
     }
 }

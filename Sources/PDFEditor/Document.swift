@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import PDFCore
 
 @objc(PDFEditorDocument)
 final class PDFEditorDocument: NSDocument {
@@ -9,6 +10,13 @@ final class PDFEditorDocument: NSDocument {
     var openPassword: String?
     var wasEncrypted = false
     weak var editor: EditorController?
+    /// Pages whose file asks viewers to tab through fields by rows (R),
+    /// columns (C) or document structure (S) rather than in annotation order.
+    var fileTabSettings: [ObjectIdentifier: String] = [:]
+    /// Pages given a custom tab order here. Their /Tabs entry is removed when
+    /// saving, so viewers follow the annotation order that holds the custom
+    /// order.
+    var customTabOrderPages = Set<ObjectIdentifier>()
 
     override init() {
         super.init()
@@ -34,6 +42,13 @@ final class PDFEditorDocument: NSDocument {
         }
         pdf = doc
         wasEncrypted = doc.isEncrypted
+        fileTabSettings = [:]
+        customTabOrderPages = []
+        if let file = try? PDFFile(bytes: [UInt8](data)) {
+            for (i, setting) in file.tabOrderSettings() {
+                if let page = doc.page(at: i) { fileTabSettings[ObjectIdentifier(page)] = setting }
+            }
+        }
         editor?.documentReloaded()
     }
 
@@ -48,7 +63,22 @@ final class PDFEditorDocument: NSDocument {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
                           userInfo: [NSLocalizedDescriptionKey: "The PDF couldn't be written."])
         }
-        return data
+        return clearingTabSettings(in: data, encrypted: options.isEmpty == false)
+    }
+
+    /// PDFKit keeps a page's /Tabs entry, which would make viewers ignore a
+    /// custom order, so remove it from pages given one. (Skipped for files
+    /// saved with a password: the engine doesn't write encrypted files.)
+    private func clearingTabSettings(in data: Data, encrypted: Bool) -> Data {
+        guard !encrypted, !customTabOrderPages.isEmpty else { return data }
+        var indexes = Set<Int>()
+        for i in 0..<pdf.pageCount {
+            if let p = pdf.page(at: i), customTabOrderPages.contains(ObjectIdentifier(p)),
+               fileTabSettings[ObjectIdentifier(p)] != nil { indexes.insert(i) }
+        }
+        guard !indexes.isEmpty, let file = try? PDFFile(bytes: [UInt8](data)),
+              let cleared = file.removingTabOrderSettings(onPages: indexes) else { return data }
+        return cleared
     }
 
     override func makeWindowControllers() {

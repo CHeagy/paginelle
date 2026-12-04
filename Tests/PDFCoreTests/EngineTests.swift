@@ -266,3 +266,19 @@ func pageText(_ data: Data) -> String {
     }
     #expect(edited > 0)
 }
+
+@Test func tabOrderSettingIsReadAndCleared() throws {
+    let base = try PDFFile(bytes: [UInt8](makeHandWrittenPDF()))
+    let page = base.pages()[0]
+    var d = page.dict
+    d["Tabs"] = .name("R")
+    let update = IncrementalUpdate(file: base)
+    update.set(page.ref, .dict(d))
+    let withTabs = try PDFFile(bytes: [UInt8](update.serialize()))
+    #expect(withTabs.tabOrderSettings() == [0: "R"])
+
+    let cleared = try #require(withTabs.removingTabOrderSettings(onPages: [0]))
+    #expect(try PDFFile(bytes: [UInt8](cleared)).tabOrderSettings().isEmpty)
+    // Pages without /Tabs need no update.
+    #expect(try PDFFile(bytes: [UInt8](cleared)).removingTabOrderSettings(onPages: [0]) == nil)
+}

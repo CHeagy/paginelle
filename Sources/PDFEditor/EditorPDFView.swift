@@ -35,11 +35,17 @@ final class EditorPDFView: PDFView {
             NotificationCenter.default.addObserver(self, selector: #selector(viewChanged(_:)),
                                                    name: NSView.boundsDidChangeNotification, object: clip)
         }
+        updateGestureRecognizers()
         // Keep the overlay above PDFKit's own subviews.
         if subviews.last !== overlay {
             overlay.removeFromSuperview()
             addSubview(overlay)
         }
+    }
+
+    override func addGestureRecognizer(_ g: NSGestureRecognizer) {
+        super.addGestureRecognizer(g)
+        g.isEnabled = controller.tool == .browse && !overlay.cropMode
     }
 
     override func didAddSubview(_ subview: NSView) {
@@ -73,12 +79,22 @@ final class EditorPDFView: PDFView {
 
     func toolChanged() {
         overlay.toolChanged()
+        updateGestureRecognizers()
         clearSelection()
         if controller.tool == .browse {
             window?.makeFirstResponder(self)
         } else {
             window?.makeFirstResponder(overlay)
         }
+    }
+
+    /// Gesture recognizers on a view's ancestors see mouse events before the
+    /// view itself, and can hold them back or keep them. PDFView has its own
+    /// click, press and pan recognizers (form filling, text selection) that
+    /// would take the overlay's clicks, so they're on only in Read & Fill.
+    func updateGestureRecognizers() {
+        let passive = controller.tool == .browse && !overlay.cropMode
+        for g in gestureRecognizers { g.isEnabled = passive }
     }
 
     // Page coordinates <-> overlay coordinates.

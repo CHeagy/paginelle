@@ -66,8 +66,25 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     private var hoverImage: Int?
     private var hoverPage: PDFPage?
     private var inline: InlineEditor?
-    /// Set by "Crop to Selection": the next drag picks the crop box.
-    var cropMode = false
+    /// Set by "Crop to Selection": the next drag picks the crop box. While
+    /// it is on, a banner says what to do and the page under the pointer is
+    /// outlined.
+    var cropMode = false {
+        didSet {
+            guard oldValue != cropMode else { return }
+            cropHoverPage = nil
+            if !cropMode, case .crop = drag { drag = .none }
+            window?.invalidateCursorRects(for: self)
+            if cropMode, let window {
+                // Outline the page under the pointer straight away.
+                let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                if bounds.contains(p) { cropHoverPage = pdfView?.page(atOverlayPoint: p) }
+                NSCursor.crosshair.set()
+            }
+            needsDisplay = true
+        }
+    }
+    private var cropHoverPage: PDFPage?
     static var clipboard: PDFAnnotation?
 
     private let handleSize: CGFloat = 8
@@ -345,7 +362,6 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             }
         case .crop(let page, let start, let end):
             cropMode = false
-            window?.invalidateCursorRects(for: self)
             let r = CGRect.spanning(start, end).intersection(page.bounds(for: .mediaBox))
             if r.width > 10, r.height > 10 { controller.setCrop(page, to: r) }
         }
@@ -400,8 +416,17 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard controller.tool == .editContent, !cropMode else { return }
         let p = convert(event.locationInWindow, from: nil)
+        if cropMode {
+            let page = pdfView.page(atOverlayPoint: p)
+            if page !== cropHoverPage {
+                cropHoverPage = page
+                needsDisplay = true
+            }
+            NSCursor.crosshair.set()
+            return
+        }
+        guard controller.tool == .editContent else { return }
         var line: Int? = nil, image: Int? = nil
         var page: PDFPage? = nil
         if let pg = pdfView.page(atOverlayPoint: p), let ep = controller.editablePage(for: pg) {
@@ -418,7 +443,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if controller.tool == .editContent { NSCursor.iBeam.set() } else { super.cursorUpdate(with: event) }
+        if cropMode { NSCursor.crosshair.set() }
+        else if controller.tool == .editContent { NSCursor.iBeam.set() } else { super.cursorUpdate(with: event) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -772,9 +798,60 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             path.setLineDash([5, 3], count: 2, phase: 0)
             NSColor.white.setStroke()
             path.stroke()
+            // Size of the area being kept, as the page is shown.
+            let kept = PageGeometry.shown(CGRect.spanning(start, current).intersection(page.bounds(for: .mediaBox)), on: page)
+            if kept.width > 0, kept.height > 0 {
+                drawTag(String(format: "%.0f × %.0f pt", kept.width, kept.height), below: r)
+            }
         default:
-            break
+            if cropMode, let page = cropHoverPage {
+                // Mark the page the drag would crop.
+                let r = pdfView.overlayRect(page.bounds(for: .cropBox), on: page)
+                accent.withAlphaComponent(0.08).setFill()
+                r.fill()
+                let path = NSBezierPath(rect: r.insetBy(dx: -1.5, dy: -1.5))
+                path.lineWidth = 2
+                path.setLineDash([6, 4], count: 2, phase: 0)
+                accent.setStroke()
+                path.stroke()
+            }
         }
+
+        if cropMode {
+            drawBanner("Drag across a page to choose the area to keep. Press Esc to cancel.")
+        }
+    }
+
+    /// A pill at the top of the visible area explaining the current mode.
+    private func drawBanner(_ text: String) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        // The overlay doesn't scroll, so its bounds are the visible area
+        // (visibleRect can run past them while the window lays out).
+        let vis = bounds
+        let pill = CGRect(x: vis.midX - size.width / 2 - 14, y: vis.maxY - size.height - 12 - 14,
+                          width: size.width + 28, height: size.height + 12)
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+        (text as NSString).draw(at: CGPoint(x: pill.minX + 14, y: pill.minY + 6), withAttributes: attrs)
+    }
+
+    /// A small label just under `rect`, for live measurements.
+    private func drawTag(_ text: String, below rect: CGRect) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        var tag = CGRect(x: rect.midX - size.width / 2 - 6, y: rect.minY - size.height - 10,
+                         width: size.width + 12, height: size.height + 4)
+        if tag.minY < bounds.minY { tag.origin.y = rect.minY + 6 }
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: tag, xRadius: 4, yRadius: 4).fill()
+        (text as NSString).draw(at: CGPoint(x: tag.minX + 6, y: tag.minY + 2), withAttributes: attrs)
     }
 
     private func drawAnnotationSelection(_ a: PDFAnnotation, on page: PDFPage, accent: NSColor) {

@@ -261,7 +261,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     @objc func cropToSelection(_ sender: Any?) {
         if controller.tool == .browse { controller.tool = .select }
         pdfView.overlay.cropMode = true
-        window?.invalidateCursorRects(for: pdfView.overlay)
         window?.makeFirstResponder(pdfView.overlay)
     }
 

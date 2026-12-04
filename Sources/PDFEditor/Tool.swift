@@ -1,0 +1,105 @@
+import Foundation
+
+enum Tool: Int, CaseIterable, Identifiable {
+    case browse, select, editContent
+    case textBox, note, highlight, underline, strikeout, ink, rectangle, oval, line, arrow, link
+    case textField, checkbox, radio, dropdown, listBox, button
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .browse: return "Read & Fill Forms"
+        case .select: return "Select Annotations & Fields"
+        case .editContent: return "Edit Text & Images"
+        case .textBox: return "Text Box"
+        case .note: return "Note"
+        case .highlight: return "Highlight"
+        case .underline: return "Underline"
+        case .strikeout: return "Strikethrough"
+        case .ink: return "Draw"
+        case .rectangle: return "Rectangle"
+        case .oval: return "Oval"
+        case .line: return "Line"
+        case .arrow: return "Arrow"
+        case .link: return "Link"
+        case .textField: return "Text Field"
+        case .checkbox: return "Checkbox"
+        case .radio: return "Radio Button"
+        case .dropdown: return "Dropdown"
+        case .listBox: return "List Box"
+        case .button: return "Push Button"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .browse: return "hand.point.up.left"
+        case .select: return "cursorarrow"
+        case .editContent: return "character.cursor.ibeam"
+        case .textBox: return "textbox"
+        case .note: return "note.text"
+        case .highlight: return "highlighter"
+        case .underline: return "underline"
+        case .strikeout: return "strikethrough"
+        case .ink: return "scribble"
+        case .rectangle: return "rectangle"
+        case .oval: return "circle"
+        case .line: return "line.diagonal"
+        case .arrow: return "arrow.up.right"
+        case .link: return "link"
+        case .textField: return "character.textbox"
+        case .checkbox: return "checkmark.square"
+        case .radio: return "circle.inset.filled"
+        case .dropdown: return "chevron.up.chevron.down"
+        case .listBox: return "list.bullet.rectangle"
+        case .button: return "button.horizontal"
+        }
+    }
+
+    enum Group { case mode, markup, form }
+    var group: Group {
+        switch self {
+        case .browse, .select, .editContent: return .mode
+        case .textField, .checkbox, .radio, .dropdown, .listBox, .button: return .form
+        default: return .markup
+        }
+    }
+
+    var isTextMarkup: Bool { self == .highlight || self == .underline || self == .strikeout }
+
+    /// Tools that create something by dragging out a rectangle (or clicking for a default size).
+    var createsBox: Bool {
+        switch self {
+        case .textBox, .rectangle, .oval, .link, .textField, .checkbox, .radio, .dropdown, .listBox, .button: return true
+        default: return false
+        }
+    }
+
+    var defaultSize: CGSize {
+        switch self {
+        case .textBox: return CGSize(width: 180, height: 40)
+        case .rectangle, .oval: return CGSize(width: 120, height: 80)
+        case .link: return CGSize(width: 120, height: 20)
+        case .textField: return CGSize(width: 180, height: 22)
+        case .checkbox, .radio: return CGSize(width: 16, height: 16)
+        case .dropdown: return CGSize(width: 160, height: 22)
+        case .listBox: return CGSize(width: 160, height: 80)
+        case .button: return CGSize(width: 90, height: 24)
+        default: return CGSize(width: 100, height: 60)
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .browse: return "Select text, follow links and fill in forms."
+        case .select: return "Click an annotation or form field to select it. Drag to move, drag handles to resize."
+        case .editContent: return "Click text to edit it, drag text or images to move them, click empty space to add text."
+        case .highlight, .underline, .strikeout: return "Drag across text to mark it."
+        case .ink: return "Drag to draw freehand."
+        case .note: return "Click to add a note."
+        case .line, .arrow: return "Drag to draw."
+        default: return "Click to place, or drag to set the size."
+        }
+    }
+}

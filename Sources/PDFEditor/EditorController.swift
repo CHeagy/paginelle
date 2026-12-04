@@ -225,17 +225,30 @@ final class EditorController {
         for i in indexes.reversed() { pdf.removePage(at: i) }
         for (k, p) in pages.enumerated() { pdf.insert(p, at: min(target + k, pdf.pageCount)) }
         undoManager?.registerUndo(withTarget: self) { c in c.restoreOrder(before) }
-        undoManager?.setActionName("Move Pages")
-        selectedPageIndexes = IndexSet(target..<(target + pages.count))
+        undoManager?.setActionName(pages.count == 1 ? "Move Page" : "Move Pages")
+        // Keep the moved pages selected so a second move acts on them again.
+        // One selected page is tracked as the current page, more as a set.
+        selectedPageIndexes = pages.count > 1 ? IndexSet(target..<(target + pages.count)) : []
+        show(pages[0])
         onPagesChanged?(true)
         changed()
     }
 
+    /// Makes `page` the current page after the page order has changed.
+    private func show(_ page: PDFPage?) {
+        guard let page, let view = pdfView else { return }
+        view.layoutDocumentView()
+        view.go(to: page)
+    }
+
     private func restoreOrder(_ order: [PDFPage]) {
         let current = (0..<pdf.pageCount).compactMap { pdf.page(at: $0) }
+        let shown = pdfView?.currentPage
         while pdf.pageCount > 0 { pdf.removePage(at: 0) }
         for (i, p) in order.enumerated() { pdf.insert(p, at: i) }
         undoManager?.registerUndo(withTarget: self) { $0.restoreOrder(current) }
+        selectedPageIndexes = []
+        show(shown)
         onPagesChanged?(true)
         changed()
     }
@@ -356,13 +369,18 @@ final class EditorController {
             return
         }
         let crop = page.bounds(for: .cropBox)
+        // Size the image against the page as it is shown, which for a page
+        // rotated a quarter turn has width and height swapped.
+        let sideways = (page.rotation / 90) % 2 != 0
+        let shown = sideways ? CGSize(width: crop.height, height: crop.width) : crop.size
         var size = image.size
-        let maxW = crop.width * 0.6, maxH = crop.height * 0.6
-        let scale = min(1, maxW / max(size.width, 1), maxH / max(size.height, 1))
+        let scale = min(1, shown.width * 0.6 / max(size.width, 1), shown.height * 0.6 / max(size.height, 1))
         size = CGSize(width: size.width * scale, height: size.height * scale)
+        if sideways { size = CGSize(width: size.height, height: size.width) }
         let c = center ?? CGPoint(x: crop.midX, y: crop.midY)
         let rect = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-        if let newPage = editContent(of: page, actionName: "Insert Image", { try $0.addImage(data, in: rect) }),
+        let rotation = page.rotation
+        if let newPage = editContent(of: page, actionName: "Insert Image", { try $0.addImage(data, in: rect, pageRotation: rotation) }),
            let ep = editablePage(for: newPage), let img = ep.images.last {
             tool = .editContent
             contentSelection = .image(newPage, img)

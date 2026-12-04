@@ -212,6 +212,15 @@ func pageText(_ data: Data) -> String {
 
     let gone = try p3.delete(p3.images[0])
     #expect(try EditablePage(data: gone).images.isEmpty)
+
+    // On a page shown a quarter turn clockwise, the image is drawn a quarter
+    // turn anticlockwise so it reads upright: its page-space box is the
+    // given rect, and its x axis now runs up the page.
+    let turned = try EditablePage(data: try reread.addImage(png, in: CGRect(x: 300, y: 100, width: 60, height: 80), pageRotation: 90))
+    let t = turned.images[0]
+    #expect(abs(t.bounds.minX - 300) < 0.01 && abs(t.bounds.minY - 100) < 0.01)
+    #expect(abs(t.bounds.width - 60) < 0.01 && abs(t.bounds.height - 80) < 0.01)
+    #expect(abs(t.ctm.a) < 0.01 && t.ctm.b > 79)
 }
 
 @Test func replaceAllAcrossLines() throws {

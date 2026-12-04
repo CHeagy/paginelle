@@ -75,7 +75,14 @@ final class PageSidebarController: NSViewController, NSCollectionViewDataSource,
     func reload() {
         cache.removeAllObjects()
         collection.reloadData()
-        selectCurrentPage()
+        let sel = controller.selectedPageIndexes.filteredIndexSet { $0 < controller.pdf.pageCount }
+        if sel.count > 1 {
+            syncingSelection = true
+            collection.selectionIndexPaths = Set(sel.map { IndexPath(item: $0, section: 0) })
+            syncingSelection = false
+        } else {
+            selectCurrentPage()
+        }
     }
 
     func reloadPage(_ i: Int) {

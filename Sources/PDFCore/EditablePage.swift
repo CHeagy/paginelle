@@ -128,11 +128,24 @@ public final class EditablePage {
         return try ctx.finish()
     }
 
-    /// Places an image on the page within `rect`.
-    public func addImage(_ imageData: Data, in rect: CGRect) throws -> Data {
+    /// Places an image on the page within `rect` (in page space).
+    ///
+    /// `pageRotation` is the page's /Rotate value. The image is turned the
+    /// other way so it reads upright when the page is shown rotated; for 90
+    /// and 270, `rect` is therefore the image's size with width and height
+    /// swapped.
+    public func addImage(_ imageData: Data, in rect: CGRect, pageRotation: Int = 0) throws -> Data {
         let ctx = EditContext(page: self)
         let name = try ctx.addImageXObject(imageData)
-        ctx.append("q \(PDFSerializer.formatNumber(rect.width)) 0 0 \(PDFSerializer.formatNumber(rect.height)) \(PDFSerializer.formatNumber(rect.minX)) \(PDFSerializer.formatNumber(rect.minY)) cm /\(name) Do Q")
+        let quarterTurns = ((pageRotation / 90) % 4 + 4) % 4
+        let upright = quarterTurns % 2 == 0 ? rect.size : CGSize(width: rect.height, height: rect.width)
+        // Unit square → upright size → rotated anticlockwise by the page's
+        // clockwise display rotation → moved onto `rect`.
+        var m = CGAffineTransform(scaleX: upright.width, y: upright.height)
+            .concatenating(CGAffineTransform(rotationAngle: CGFloat(quarterTurns) * .pi / 2))
+        let placed = CGRect(x: 0, y: 0, width: 1, height: 1).applying(m)
+        m = m.concatenating(CGAffineTransform(translationX: rect.minX - placed.minX, y: rect.minY - placed.minY))
+        ctx.append("q \(m.operandString) cm /\(name) Do Q")
         return try ctx.finish()
     }
 

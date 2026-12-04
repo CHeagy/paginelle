@@ -264,19 +264,27 @@ struct AnnotationInspector: View {
     }
 
     private var geometry: some View {
-        Section(title: "Position") {
+        // Numbers are in shown coordinates (see PageGeometry); setBounds
+        // still gets page space.
+        let page = a.page
+        let b = page.map { PageGeometry.shown(a.bounds, on: $0) } ?? a.bounds
+        let place: (CGRect, String) -> Void = { r, name in
+            let target = page.map { PageGeometry.pageSpace(r, on: $0) } ?? r
+            c.setBounds(a, from: a.bounds, to: target, actionName: name)
+        }
+        return Section(title: "Position") {
             HStack {
                 Text("X").foregroundStyle(.secondary)
-                NumberField(value: Double(a.bounds.minX)) { v in c.setBounds(a, from: a.bounds, to: CGRect(x: v, y: a.bounds.minY, width: a.bounds.width, height: a.bounds.height), actionName: "Move") }
+                NumberField(value: Double(b.minX)) { v in place(CGRect(x: v, y: b.minY, width: b.width, height: b.height), "Move") }
                 Text("Y").foregroundStyle(.secondary)
-                NumberField(value: Double(a.bounds.minY)) { v in c.setBounds(a, from: a.bounds, to: CGRect(x: a.bounds.minX, y: v, width: a.bounds.width, height: a.bounds.height), actionName: "Move") }
+                NumberField(value: Double(b.minY)) { v in place(CGRect(x: b.minX, y: v, width: b.width, height: b.height), "Move") }
             }
             if !a.isLine && !a.isTextMarkup && !a.isInk {
                 HStack {
                     Text("W").foregroundStyle(.secondary)
-                    NumberField(value: Double(a.bounds.width)) { v in c.setBounds(a, from: a.bounds, to: CGRect(x: a.bounds.minX, y: a.bounds.minY, width: max(2, v), height: a.bounds.height), actionName: "Resize") }
+                    NumberField(value: Double(b.width)) { v in place(CGRect(x: b.minX, y: b.minY, width: max(2, v), height: b.height), "Resize") }
                     Text("H").foregroundStyle(.secondary)
-                    NumberField(value: Double(a.bounds.height)) { v in c.setBounds(a, from: a.bounds, to: CGRect(x: a.bounds.minX, y: a.bounds.minY, width: a.bounds.width, height: max(2, v)), actionName: "Resize") }
+                    NumberField(value: Double(b.height)) { v in place(CGRect(x: b.minX, y: b.minY, width: b.width, height: max(2, v)), "Resize") }
                 }
             }
         }
@@ -508,7 +516,9 @@ struct ImageInspector: View {
     let image: ImageItem
 
     var body: some View {
-        let b = image.bounds
+        // Shown coordinates (see PageGeometry), so the numbers match what is
+        // on screen even on a rotated or cropped page.
+        let b = PageGeometry.shown(image.bounds, on: page)
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Image").font(.title3.weight(.semibold))
@@ -533,7 +543,8 @@ struct ImageInspector: View {
         }
     }
 
-    private func place(_ r: CGRect) {
+    private func place(_ shown: CGRect) {
+        let r = PageGeometry.pageSpace(shown, on: page)
         if let np = c.editContent(of: page, actionName: "Move Image", { try $0.transform(image, to: r) }),
            let img = c.editablePage(for: np)?.images.first(where: { abs($0.bounds.minX - r.minX) < 0.5 && abs($0.bounds.minY - r.minY) < 0.5 }) {
             c.contentSelection = .image(np, img)
@@ -646,11 +657,13 @@ struct PageInspector: View {
         if let page = c.pdf.page(at: min(c.currentPageIndex, max(0, c.pdf.pageCount - 1))) {
             let media = page.bounds(for: .mediaBox)
             let crop = page.bounds(for: .cropBox)
+            let shown = PageGeometry.shownSize(of: page)
+            let sideways = (page.rotation / 90) % 2 != 0
             Section(title: "Page \(c.pdf.index(for: page) + 1) of \(c.pdf.pageCount)") {
-                Text(String(format: "%.0f × %.0f pt  (%.2f × %.2f in)", crop.width, crop.height, crop.width / 72, crop.height / 72))
+                Text(String(format: "%.0f × %.0f pt  (%.2f × %.2f in)", shown.width, shown.height, shown.width / 72, shown.height / 72))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if crop != media {
-                    Text("Cropped from \(Int(media.width)) × \(Int(media.height)) pt").font(.caption).foregroundStyle(.secondary)
+                    Text("Cropped from \(Int(sideways ? media.height : media.width)) × \(Int(sideways ? media.width : media.height)) pt").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
                     Button { c.rotate(IndexSet(integer: c.pdf.index(for: page)), by: -90) } label: { Label("Rotate Left", systemImage: "rotate.left") }

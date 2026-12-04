@@ -80,6 +80,15 @@ you change such a page, the inspector shows the order the file asks for.
 Password-protected files keep their `/Tabs` entries, because the engine
 can't rewrite their encrypted objects.
 
+Preview and other apps built on Apple's PDFKit ignore all of that and tab by
+position: each field's bottom edge, top to bottom, then left to right. A field
+a quarter of a point lower than its neighbours is visited after them, so rows
+that look straight can tab out of order. The Tab Order inspector says when
+Apple's order differs from yours, and **Line Up for Preview** moves fields up
+or down by the few hundredths of a point needed to make it match. An order
+that runs down columns can't be matched this way; Acrobat and most other apps
+still follow it.
+
 ## Limits
 
 - **Vector graphics** (drawn shapes, lines and charts made of paths) are shown

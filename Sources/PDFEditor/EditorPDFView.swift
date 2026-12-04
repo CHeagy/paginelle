@@ -30,11 +30,7 @@ final class EditorPDFView: PDFView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let clip = scrollView?.contentView {
-            clip.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(viewChanged(_:)),
-                                                   name: NSView.boundsDidChangeNotification, object: clip)
-        }
+        observeScrolling()
         updateGestureRecognizers()
         // Keep the overlay above PDFKit's own subviews.
         if subviews.last !== overlay {
@@ -56,7 +52,32 @@ final class EditorPDFView: PDFView {
         }
     }
 
+    /// The clip view whose scrolling the overlay follows.
+    private weak var observedClip: NSClipView?
+
+    /// Redraws the overlay whenever the page scrolls. PDFView builds its
+    /// scroll view lazily (there may be none until it has a document), so
+    /// this is called again whenever the view or its document changes.
+    private func observeScrolling() {
+        guard let clip = scrollView?.contentView, clip !== observedClip else { return }
+        let nc = NotificationCenter.default
+        if let old = observedClip { nc.removeObserver(self, name: NSView.boundsDidChangeNotification, object: old) }
+        clip.postsBoundsChangedNotifications = true
+        nc.addObserver(self, selector: #selector(viewChanged(_:)), name: NSView.boundsDidChangeNotification, object: clip)
+        observedClip = clip
+    }
+
+    override var document: PDFDocument? {
+        didSet { observeScrolling() }
+    }
+
+    override func layout() {
+        super.layout()
+        observeScrolling()
+    }
+
     @objc private func viewChanged(_ n: Notification) {
+        observeScrolling()
         overlay.viewDidScrollOrZoom()
         if n.name == .PDFViewPageChanged, let p = currentPage, let d = document {
             controller.currentPageIndex = d.index(for: p)
@@ -64,7 +85,7 @@ final class EditorPDFView: PDFView {
     }
 
     var scrollView: NSScrollView? {
-        documentView?.enclosingScrollView
+        documentView?.enclosingScrollView ?? subviews.lazy.compactMap { $0 as? NSScrollView }.first
     }
 
     var scrollPosition: CGPoint {

@@ -809,6 +809,7 @@ struct TabOrderInspector: View {
                             .help("Make the next click field #1 again")
                     }
                     .controlSize(.small)
+                    appleStatus(page)
                     stopList(stops, page: page)
                 }
             }
@@ -861,6 +862,40 @@ struct TabOrderInspector: View {
         .background(box.fill(Color(nsColor: .controlBackgroundColor)))
         .clipShape(box)
         .overlay(box.stroke(Color.secondary.opacity(0.3)).allowsHitTesting(false))
+    }
+
+    /// Whether Preview will follow the order, and the fix when it won't.
+    @ViewBuilder
+    private func appleStatus(_ page: PDFPage) -> some View {
+        if let m = c.appleMismatch(on: page) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("Preview and other Apple apps ignore this order and go by position: each field's bottom edge, top to bottom, then left to right. "
+                         + (m.at == 1 ? "They'd start at #\(m.goesTo)." : "They'd go from #\(m.at - 1) to #\(m.goesTo)."))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+                if let plan = c.appleAlignment(on: page) {
+                    Button("Line Up for Preview") { c.lineUpForApple(on: page) }
+                        .controlSize(.small)
+                        .help("Moves fields up or down slightly so their positions put them in this order")
+                    Text("Moves \(plan.moves.count) field\(plan.moves.count == 1 ? "" : "s") up or down by at most \(Self.points(plan.largestShift)).")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Moving fields slightly can't fix this, because Apple's apps only go row by row. Acrobat and most other apps follow the order here.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else if c.tabStops(on: page).count > 1 {
+            Label("Preview follows this order too.", systemImage: "checkmark.circle")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private static func points(_ v: CGFloat) -> String {
+        v < 1 ? String(format: "%.2f pt", v) : String(format: "%.1f pt", v)
     }
 
     /// While a row is dragged, the rows it passes move one place towards

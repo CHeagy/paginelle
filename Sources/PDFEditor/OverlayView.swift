@@ -77,8 +77,13 @@ private enum RotateTarget {
         switch self {
         case .line(_, let l): return CGFloat(l.angle)
         case .image(_, let i): return CGFloat(i.angle)
-        case .annotation(let a): return a.turn
+        case .annotation(let a): return a.canTurnField ? CGFloat(a.fieldTurn) : a.turn
         }
+    }
+    /// Fields turn only in quarter turns.
+    var quarterTurns: Bool {
+        if case .annotation(let a) = self { return a.canTurnField }
+        return false
     }
 }
 
@@ -87,6 +92,8 @@ private final class InlineEditor {
         case line(TextLine)
         case newText(CGPoint)
         case freeText(PDFAnnotation)
+        /// Filling in a turned text field.
+        case field(PDFAnnotation)
     }
     let kind: Kind
     let page: PDFPage
@@ -149,8 +156,31 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     // MARK: Plumbing
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if controller.tool == .browse && !cropMode { return nil }
+        if controller.tool == .browse && !cropMode {
+            // PDFKit fills in forms itself, except turned text fields, which
+            // it would edit upright.
+            if inline != nil, let v = super.hitTest(point), v !== self { return v }
+            return takesFormClick(at: convert(point, from: superview)) ? self : nil
+        }
         return super.hitTest(point)
+    }
+
+    /// In the Read tool, whether a click at this overlay point is the
+    /// overlay's (a turned text field, or the field filling one in) rather
+    /// than PDFKit's.
+    func takesFormClick(at p: CGPoint) -> Bool {
+        if let ed = inline, ed.field.frame.insetBy(dx: -2, dy: -2).contains(p) { return true }
+        return turnedField(at: p) != nil
+    }
+
+    /// A turned text field that can be filled in, under an overlay point.
+    private func turnedField(at p: CGPoint) -> (PDFAnnotation, PDFPage)? {
+        guard let page = pdfView.page(atOverlayPoint: p) else { return nil }
+        let pp = pdfView.pagePoint(p, on: page)
+        guard let a = page.annotations.reversed().first(where: {
+            $0.canTurnField && $0.fieldTurn != 0 && !$0.isReadOnly && $0.shouldDisplay && $0.bounds.contains(pp)
+        }) else { return nil }
+        return (a, page)
     }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -257,7 +287,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
         switch controller.tool {
         case .browse:
-            break
+            if let (a, fp) = turnedField(at: p) { beginEditing(.field(a), on: fp) }
         case .tabOrder:
             // Click fields in order; Option-click to carry on after a field.
             if let a = page.annotations.reversed().first(where: { $0.isWidget && $0.bounds.insetBy(dx: -2, dy: -2).contains(pp) }) {
@@ -413,7 +443,9 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         case .rotate(let target, let c, let start, let base, _):
             guard let page = target.page else { break }
             var delta = TurnGeometry.normalised(Self.degrees(from: c, to: pdfView.pagePoint(p, on: page)) - start)
-            if event.modifierFlags.contains(.shift) {
+            if target.quarterTurns {
+                delta = (delta / 90).rounded() * 90
+            } else if event.modifierFlags.contains(.shift) {
                 delta = TurnGeometry.normalised(((base + delta) / 15).rounded() * 15 - base)
             }
             drag = .rotate(target, centre: c, start: start, base: base, delta: delta)
@@ -505,6 +537,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             switch target {
             case .line(let page, let line): controller.rotateLine(line, on: page, by: Double(delta))
             case .image(let page, let img): controller.rotateImage(img, on: page, by: Double(delta))
+            case .annotation(let a) where a.canTurnField: controller.turnField(a, by: Int(delta))
             case .annotation(let a): controller.turnTextBox(a, to: a.turn + delta)
             }
         case .resizeTurned(let t, _, let startBox, let box):
@@ -521,7 +554,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         guard inline == nil else { return nil }
         switch controller.tool {
         case .select:
-            if let a = controller.selectedAnnotation, a.canTurn, a.page != nil { return .annotation(a) }
+            if let a = controller.selectedAnnotation, a.canTurn || a.canTurnField, a.page != nil { return .annotation(a) }
         case .editContent:
             switch controller.contentSelection {
             case .line(let page, let line)? where line.notEditableReason == nil: return .line(page, line)
@@ -901,6 +934,21 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             field.usesSingleLineMode = false
             field.backgroundColor = NSColor.white.withAlphaComponent(0.95)
             pageRect = a.bounds
+        case .field(let a):
+            field.stringValue = a.widgetStringValue ?? ""
+            let box = a.unturnedFieldBox
+            // A size of 0 means "fit the field".
+            let given = a.font?.pointSize ?? 0
+            size = given > 0 ? given : min(12, max(6, box.height * 0.6))
+            font = a.font ?? NSFont(name: "Helvetica", size: 12) ?? .systemFont(ofSize: 12)
+            field.textColor = a.fontColor ?? .black
+            field.alignment = a.alignment
+            if a.isMultiline {
+                field.cell?.wraps = true
+                field.cell?.isScrollable = false
+                field.usesSingleLineMode = false
+            }
+            pageRect = a.bounds
         }
         let ed = InlineEditor(kind: kind, page: page, field: field, pageRect: pageRect, pageFontSize: size, baseFont: font)
         inline = ed
@@ -932,23 +980,29 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let font = NSFont(descriptor: ed.baseFont.fontDescriptor, size: max(4, ed.pageFontSize * scale)) ?? ed.baseFont
         if ed.field.font != font { ed.field.font = font }
         let r = pdfView.overlayRect(ed.pageRect, on: ed.page)
-        if case .freeText(let a) = ed.kind {
+        var turned: (box: CGRect, angle: CGFloat)?
+        switch ed.kind {
+        case .freeText(let a) where a.turn != 0: turned = (a.unturnedBox, a.turn)
+        case .field(let a): turned = (a.unturnedFieldBox, CGFloat(a.fieldTurn))
+        default: break
+        }
+        if case .freeText = ed.kind, turned == nil {
             ed.field.frameCenterRotation = 0
-            if a.turn != 0 {
-                // Lay the field over the box as turned on screen.
-                let box = a.unturnedBox
-                let c = pdfView.overlayPoint(CGPoint(x: box.midX, y: box.midY), on: ed.page)
-                let w = box.width * scale, h = box.height * scale
-                ed.field.frame = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-                // AppKit doesn't clip a turned field's editor to the field,
-                // so its background would run on past the box.
-                ed.field.wantsLayer = true
-                ed.field.layer?.masksToBounds = true
-                (ed.field.currentEditor() as? NSTextView)?.drawsBackground = false
-                ed.field.frameCenterRotation = CGFloat(PageGeometry.shownAngle(Double(a.turn), on: ed.page))
-            } else {
-                ed.field.frame = r
-            }
+            ed.field.frame = r
+            return
+        }
+        if let (box, turn) = turned {
+            // Lay the field over the box as turned on screen.
+            ed.field.frameCenterRotation = 0
+            let c = pdfView.overlayPoint(CGPoint(x: box.midX, y: box.midY), on: ed.page)
+            let w = box.width * scale, h = box.height * scale
+            ed.field.frame = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+            // AppKit doesn't clip a turned field's editor to the field, so its
+            // background would run on past the box.
+            ed.field.wantsLayer = true
+            ed.field.layer?.masksToBounds = true
+            (ed.field.currentEditor() as? NSTextView)?.drawsBackground = false
+            ed.field.frameCenterRotation = CGFloat(PageGeometry.shownAngle(Double(turn), on: ed.page))
             return
         }
         // Lay the field along the text as it appears on screen: `angle` is
@@ -1022,6 +1076,14 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             if text != (a.contents ?? "") {
                 controller.breakCoalescing()
                 controller.set(a, \.contents, text, actionName: "Edit Text Box")
+                controller.breakCoalescing()
+            }
+        case .field(let a):
+            var value = text
+            if a.maximumLength > 0 { value = String(value.prefix(a.maximumLength)) }
+            if value != (a.widgetStringValue ?? "") {
+                controller.breakCoalescing()
+                controller.set(a, \.widgetStringValue, value, actionName: "Fill In Field")
                 controller.breakCoalescing()
             }
         }
@@ -1315,7 +1377,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 for (_, hr) in handleRects(for: a.bounds, on: page) { drawHandle(hr, accent: accent, round: false) }
             }
         }
-        if a.canTurn, inline == nil { drawRotationKnob(a.drawnCorners, on: page, accent: accent) }
+        if a.canTurn || a.canTurnField, inline == nil { drawRotationKnob(a.drawnCorners, on: page, accent: accent) }
     }
 
     private func drawRotationKnob(_ corners: [CGPoint], on page: PDFPage, accent: NSColor) {

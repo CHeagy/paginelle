@@ -98,7 +98,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .browse: return "Select text, follow links and fill in forms."
-        case .select: return "Click an annotation or form field to select it. Drag to move, drag handles to resize, drag a text box's round handle to rotate it."
+        case .select: return "Click an annotation or form field to select it. Drag to move, drag handles to resize, drag the round handle of a text box or text field to rotate it (fields turn in quarter turns)."
         case .editContent: return "Click text to edit it, drag text or images to move them, click empty space to add text. Drag the round handle to rotate."
         case .selectArea: return "Drag across part of a page to select it, then drag the selection to move it. Cut, Copy, Paste and Delete work on it."
         case .highlight, .underline, .strikeout: return "Drag across text to mark it."

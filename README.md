@@ -33,7 +33,7 @@ swift test
 | **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, turn it with its round handle or the Rotation field, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
 | **Page images** | Select, move, resize, rotate or delete images drawn on the page. Insert new images from a file, or drop one on the page. |
 | **Parts of a page** | *Select Area* (⌃⌘4): drag across any part of a page, such as part of a scan, then drag the selection to move what's in it, or Cut, Copy or Delete it. Pictures are split at the edge of the selection, so the part you take is really gone from where it was. Paste puts a copied area, or a picture or PDF copied from another app, on any page. |
-| **Form fields** | Text fields, checkboxes, radio buttons, drop-downs, list boxes and push buttons. Set name, tooltip, read-only, required, default value, max length, multi-line, comb, alignment, choices, export values and appearance. |
+| **Form fields** | Text fields, checkboxes, radio buttons, drop-downs, list boxes and push buttons. Set name, tooltip, read-only, required, default value, max length, multi-line, comb, alignment, choices, export values and appearance. Turn text fields in quarter turns with the round handle or the inspector, and fill them in turned. |
 | **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
 | **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
@@ -93,6 +93,12 @@ angle and unturned size in private keys, and on saving it gets an appearance
 drawn turned, so Preview, Acrobat and browsers show it turned. Its rectangle
 in the file is the area the turned box covers. An app that rewrites the box
 (for example by editing its text) will draw it upright again.
+
+Text fields turn in quarter turns, stored as the standard `/MK /R` setting,
+which Acrobat and browser viewers use to draw the field turned, including
+when someone types in it. Each turned field also gets a turned appearance.
+Preview and other apps built on PDFKit ignore both and draw the field
+upright, with its text squeezed in; PDF Editor draws and fills them turned.
 
 ## How tab order is saved
 

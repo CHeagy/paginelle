@@ -398,6 +398,13 @@ struct WidgetInspector: View {
                 }
                 Toggle("Multiple lines", isOn: c.binding(a, \.isMultiline, "Multiline"))
                 Toggle("Comb (one character per box)", isOn: c.binding(a, \.hasComb, "Comb"))
+                Row(label: "Rotation") {
+                    Text("\(a.fieldTurn)°").monospacedDigit().frame(minWidth: 36, alignment: .leading)
+                    Button { c.turnField(a, by: 90) } label: { Image(systemName: "rotate.left") }.help("Rotate 90° anticlockwise")
+                    Button { c.turnField(a, by: -90) } label: { Image(systemName: "rotate.right") }.help("Rotate 90° clockwise")
+                }
+                Text("Form fields turn in quarter turns, the only kind PDF viewers keep when someone types in them.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Row(label: "Alignment") {
                     Picker("", selection: c.binding(a, \.alignment, "Alignment")) {
                         Image(systemName: "text.alignleft").tag(NSTextAlignment.left)

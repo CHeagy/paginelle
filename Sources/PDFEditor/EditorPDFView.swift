@@ -31,6 +31,7 @@ final class EditorPDFView: PDFView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         observeScrolling()
+        gestureRecognizers.forEach(routeThroughGate)
         updateGestureRecognizers()
         // Keep the overlay above PDFKit's own subviews.
         if subviews.last !== overlay {
@@ -39,8 +40,22 @@ final class EditorPDFView: PDFView {
         }
     }
 
+    /// Sits between PDFKit's gesture recognisers and PDFKit: PDFKit's clicks
+    /// would edit a turned text field upright, and the overlay fills those in
+    /// itself.
+    private lazy var gate = GestureGate { [unowned self] g in
+        !(controller.tool == .browse && overlay.takesFormClick(at: g.location(in: overlay)))
+    }
+
+    private func routeThroughGate(_ g: NSGestureRecognizer) {
+        guard let d = g.delegate as? NSObject, d !== gate else { return }
+        gate.original = d
+        g.delegate = gate
+    }
+
     override func addGestureRecognizer(_ g: NSGestureRecognizer) {
         super.addGestureRecognizer(g)
+        routeThroughGate(g)
         g.isEnabled = controller.tool == .browse && !overlay.cropMode
     }
 
@@ -131,4 +146,27 @@ final class EditorPDFView: PDFView {
     func page(atOverlayPoint p: CGPoint) -> PDFPage? {
         page(for: convert(p, from: overlay), nearest: true)
     }
+}
+
+/// A gesture recogniser delegate that can refuse to let a recogniser begin,
+/// and otherwise passes everything to the recogniser's original delegate.
+final class GestureGate: NSObject, NSGestureRecognizerDelegate {
+    weak var original: NSObject?
+    private let allow: (NSGestureRecognizer) -> Bool
+
+    init(allow: @escaping (NSGestureRecognizer) -> Bool) {
+        self.allow = allow
+    }
+
+    func gestureRecognizerShouldBegin(_ g: NSGestureRecognizer) -> Bool {
+        guard allow(g) else { return false }
+        guard let o = original, o.responds(to: #selector(gestureRecognizerShouldBegin(_:))) else { return true }
+        return (o as AnyObject).gestureRecognizerShouldBegin?(g) ?? true
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || (original?.responds(to: selector) ?? false)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { original }
 }

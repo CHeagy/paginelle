@@ -1,4 +1,9 @@
-# Paginelle
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/wordmark-dark.png">
+    <img src="docs/wordmark.png" alt="Paginelle" width="420">
+  </picture>
+</h1>
 
 A native macOS PDF editor in Swift and AppKit, with no third-party dependencies.
 It edits a PDF's own content (the text and images on the page) as well as
@@ -149,5 +154,6 @@ Sources/PDFEditor/    The app (its module keeps its first name): document,
 Tests/PDFCoreTests/   Engine tests, including a round trip through a real-world PDF
 Resources/Info.plist  Bundle info and the PDF document type
 Resources/AppIcon.png The app icon, 1024 x 1024
+docs/                 The wordmark, for light and dark backgrounds
 build.sh              Builds, makes the icon sizes and signs dist/Paginelle.app
 ```

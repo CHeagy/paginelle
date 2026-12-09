@@ -145,8 +145,9 @@ still follow it.
 Sources/PDFCore/      PDF engine: lexer, objects, filters, xref, writer,
                       content streams, fonts, CMaps, TrueType, editing
 Sources/PDFEditor/    The app (its module keeps its first name): document,
-                      window, overlay, tools, inspector, page sidebar, menus, icon
+                      window, overlay, tools, inspector, page sidebar, menus
 Tests/PDFCoreTests/   Engine tests, including a round trip through a real-world PDF
 Resources/Info.plist  Bundle info and the PDF document type
-build.sh              Builds, renders the icon and signs dist/Paginelle.app
+Resources/AppIcon.png The app icon, 1024 x 1024
+build.sh              Builds, makes the icon sizes and signs dist/Paginelle.app
 ```

@@ -11,9 +11,15 @@ echo "==> Compiling"
 swift build -c release --product PDFEditor
 BIN="$(swift build -c release --show-bin-path)/PDFEditor"
 
-echo "==> Rendering app icon"
-"$BIN" --render-icon "$BUILD_DIR" >/dev/null
-iconutil -c icns "$BUILD_DIR/AppIcon.iconset" -o "$BUILD_DIR/AppIcon.icns"
+echo "==> Making app icon"
+# Resources/AppIcon.png is the 1024 x 1024 icon; macOS wants it at each size.
+SET="$BUILD_DIR/AppIcon.iconset"
+mkdir -p "$SET"
+for size in 16 32 128 256 512; do
+    sips -z $size $size Resources/AppIcon.png --out "$SET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) Resources/AppIcon.png --out "$SET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$SET" -o "$BUILD_DIR/AppIcon.icns"
 
 echo "==> Assembling bundle"
 rm -rf "$APP"

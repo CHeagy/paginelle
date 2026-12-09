@@ -108,6 +108,9 @@ final class EditorController {
         pdfView?.overlay.commitInlineEditor()
     }
 
+    /// Whether text is being typed into the page right now.
+    var isEditingInline: Bool { pdfView?.overlay.isEditingInline ?? false }
+
     // MARK: - Annotations
 
     func add(_ annotation: PDFAnnotation, to page: PDFPage, actionName: String) {

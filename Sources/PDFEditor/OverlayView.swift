@@ -1057,7 +1057,9 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     func commitInlineEditor() {
-        guard let ed = inline else { return }
+        // Views belong to the main thread; an editor ended from elsewhere
+        // would stay on screen, cut off from what it was editing.
+        guard Thread.isMainThread, let ed = inline else { return }
         inline = nil
         let text = ed.field.stringValue
         ed.field.delegate = nil

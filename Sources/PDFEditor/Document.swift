@@ -59,8 +59,27 @@ final class PDFEditorDocument: NSDocument {
         editor?.documentReloaded()
     }
 
-    override func data(ofType typeName: String) throws -> Data {
+    // Typing in a text box or field happens in an editor on the page, and
+    // the text reaches the document when the typing is finished. A save
+    // that must hold everything finishes it first, here on the main thread
+    // (`data(ofType:)` may run on another thread, where the editor mustn't
+    // be touched). A timed autosave would cut the typing short, so it waits
+    // for the typing to finish, which marks the document edited again.
+
+    override func autosave(withImplicitCancellability cancellable: Bool, completionHandler: @escaping (Error?) -> Void) {
+        if cancellable, editor?.isEditingInline == true {
+            completionHandler(nil)
+            return
+        }
+        super.autosave(withImplicitCancellability: cancellable, completionHandler: completionHandler)
+    }
+
+    override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType, completionHandler: @escaping (Error?) -> Void) {
         editor?.commitPendingEdits()
+        super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+    }
+
+    override func data(ofType typeName: String) throws -> Data {
         var options: [AnyHashable: Any] = [:]
         if wasEncrypted, let pw = openPassword {
             options[PDFDocumentWriteOption.userPasswordOption] = pw

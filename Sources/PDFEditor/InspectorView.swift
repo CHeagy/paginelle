@@ -333,6 +333,8 @@ struct TextEditorField: View {
     let value: String
     let commit: (String) -> Void
     @State private var text = ""
+    /// Whether `text` holds typing done here that `value` doesn't have yet.
+    @State private var edited = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -345,8 +347,18 @@ struct TextEditorField: View {
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
             .focused($focused)
             .onAppear { text = value }
-            .onChange(of: focused) { _, f in if !f && text != value { commit(text) } }
-            .onDisappear { if text != value { commit(text) } }
+            .onChange(of: text) { _, _ in if focused { edited = true } }
+            // Follow changes made elsewhere (such as typing on the page), so
+            // a stale copy is never written back over them.
+            .onChange(of: value) { _, v in if !focused { text = v; edited = false } }
+            .onChange(of: focused) { _, f in if !f { save() } }
+            .onDisappear { save() }
+    }
+
+    private func save() {
+        guard edited else { return }
+        edited = false
+        if text != value { commit(text) }
     }
 }
 

@@ -92,6 +92,13 @@ final class EditorPDFView: PDFView {
         sharpenAnnotationsSoon()
     }
 
+    // Adding or changing an annotation gives it a new layer, made at one
+    // pixel per point.
+    override func annotationsChanged(on page: PDFPage) {
+        super.annotationsChanged(on: page)
+        sharpenAnnotationsSoon()
+    }
+
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         sharpenAnnotationsSoon()
@@ -114,8 +121,9 @@ final class EditorPDFView: PDFView {
 
     private var sharpenPending = false
 
-    /// Sharpens annotation layers after PDFKit has made any it needs for the
-    /// current view (it makes them lazily, as pages come into view).
+    /// Sharpens annotation layers once PDFKit has made any it needs (it
+    /// makes them lazily, as pages come into view and annotations change,
+    /// sometimes a moment later), so this looks again shortly after.
     func sharpenAnnotationsSoon() {
         guard !sharpenPending else { return }
         sharpenPending = true
@@ -124,6 +132,7 @@ final class EditorPDFView: PDFView {
             sharpenPending = false
             sharpenAnnotationLayers()
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.sharpenAnnotationLayers() }
     }
 
     private func sharpenAnnotationLayers() {

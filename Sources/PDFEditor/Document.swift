@@ -36,9 +36,15 @@ final class PDFEditorDocument: NSDocument {
     override class func isNativeType(_ type: String) -> Bool { type == "com.adobe.pdf" }
 
     override func read(from data: Data, ofType typeName: String) throws {
-        guard let doc = PDFDocument(data: data) else {
+        guard var doc = PDFDocument(data: data) else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
                           userInfo: [NSLocalizedDescriptionKey: "This file isn't a PDF that can be opened."])
+        }
+        // Text boxes a PDFKit app saved may have lost their font setting (see
+        // `repairingAppearanceStrings`); read them with it put back.
+        if !doc.isEncrypted, let fixed = (try? PDFFile(bytes: [UInt8](data)))?.repairingAppearanceStrings(),
+           let repaired = PDFDocument(data: fixed) {
+            doc = repaired
         }
         TurnedTextBox.adoptTurnedBoxes(in: doc)
         pdf = doc
@@ -66,7 +72,17 @@ final class PDFEditorDocument: NSDocument {
                           userInfo: [NSLocalizedDescriptionKey: "The PDF couldn't be written."])
         }
         let encrypted = options.isEmpty == false
-        return clearingTabSettings(in: withTurnedAppearances(data, encrypted: encrypted), encrypted: encrypted)
+        let fonts = withTextBoxFontsRepaired(data, encrypted: encrypted)
+        return clearingTabSettings(in: withTurnedAppearances(fonts, encrypted: encrypted), encrypted: encrypted)
+    }
+
+    /// PDFKit writes the font setting of text boxes added to an opened file
+    /// in a form no viewer can read (itself included), so they would come
+    /// back as 12-point Helvetica; this writes it back as it should be.
+    private func withTextBoxFontsRepaired(_ data: Data, encrypted: Bool) -> Data {
+        guard !encrypted, let file = try? PDFFile(bytes: [UInt8](data)),
+              let out = file.repairingAppearanceStrings() else { return data }
+        return out
     }
 
     /// Gives turned text boxes and text fields appearances that draw them

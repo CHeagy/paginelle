@@ -211,3 +211,31 @@ func close(_ a: (Int, Int, Int), _ b: (Int, Int, Int), _ tol: Int = 12) -> Bool 
     #expect(isWhite(colour(after, 300, 320)))
     #expect(try EditablePage(data: out).lines.contains { $0.text.contains("Inside") })
 }
+
+/// PDFKit writes the /DA of a text box added to an opened file as an escaped
+/// name; the repair writes it back as a string so the font survives.
+@Test func repairsTextBoxFontsPDFKitMangles() throws {
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let blank = NSMutableData()
+    let ctx = CGContext(consumer: CGDataConsumer(data: blank)!, mediaBox: &box, nil)!
+    ctx.beginPDFPage(nil); ctx.endPDFPage(); ctx.closePDF()
+    var data = blank as Data
+    // Two saves, as the bug escapes the name again each time.
+    for _ in 0..<2 {
+        let doc = try #require(PDFDocument(data: data))
+        let a = PDFAnnotation(bounds: CGRect(x: 100, y: 100, width: 60, height: 20), forType: .freeText, withProperties: nil)
+        a.contents = "120"
+        a.font = NSFont(name: "ArialMT", size: 10)
+        doc.page(at: 0)!.addAnnotation(a)
+        data = try #require(doc.dataRepresentation())
+    }
+    let mangled = try PDFFile(data: data)
+    let fixed = try #require(mangled.repairingAppearanceStrings())
+    let doc = try #require(PDFDocument(data: fixed))
+    let fonts = doc.page(at: 0)!.annotations.compactMap { $0.font }
+    #expect(fonts.count == 2)
+    #expect(fonts.allSatisfy { $0.fontName == "ArialMT" && $0.pointSize == 10 })
+    #expect(try PDFFile(data: fixed).repairingAppearanceStrings() == nil)
+    #expect(PDFFile.appearanceString(fromName: "ArialMT#2010#20Tf#200#20g") == "/ArialMT 10 Tf 0 g")
+    #expect(PDFFile.appearanceString(fromName: "Helvetica") == nil)
+}

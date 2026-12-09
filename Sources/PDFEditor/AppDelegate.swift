@@ -142,11 +142,11 @@ enum MainMenu {
     private static func toolsMenu() -> NSMenu {
         let m = NSMenu(title: "Tools")
         for (i, tool) in Tool.allCases.enumerated() {
-            let key = i < 3 ? String(i + 1) : (tool == .tabOrder ? "t" : "")
+            let key = i < 4 ? String(i + 1) : (tool == .tabOrder ? "t" : "")
             let it = item(tool.title, #selector(EditorWindowController.chooseTool(_:)), key, [.command, .control], tag: i)
             it.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
             m.addItem(it)
-            if tool == .editContent || tool == .link || tool == .button { m.addItem(.separator()) }
+            if tool == .selectArea || tool == .link || tool == .button { m.addItem(.separator()) }
         }
         return m
     }

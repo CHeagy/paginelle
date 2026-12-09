@@ -40,6 +40,7 @@ final class PDFEditorDocument: NSDocument {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
                           userInfo: [NSLocalizedDescriptionKey: "This file isn't a PDF that can be opened."])
         }
+        TurnedTextBox.adoptTurnedBoxes(in: doc)
         pdf = doc
         wasEncrypted = doc.isEncrypted
         fileTabSettings = [:]
@@ -63,7 +64,19 @@ final class PDFEditorDocument: NSDocument {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
                           userInfo: [NSLocalizedDescriptionKey: "The PDF couldn't be written."])
         }
-        return clearingTabSettings(in: data, encrypted: options.isEmpty == false)
+        let encrypted = options.isEmpty == false
+        return clearingTabSettings(in: withTurnedAppearances(data, encrypted: encrypted), encrypted: encrypted)
+    }
+
+    /// Gives turned text boxes appearances that draw them turned (PDFKit
+    /// writes them upright). Skipped for files saved with a password, which
+    /// the engine can't rewrite.
+    private func withTurnedAppearances(_ data: Data, encrypted: Bool) -> Data {
+        guard !encrypted else { return data }
+        let appearances = TurnedTextBox.appearances(in: pdf)
+        guard !appearances.isEmpty, let file = try? PDFFile(bytes: [UInt8](data)),
+              let out = file.settingAppearances(appearances) else { return data }
+        return out
     }
 
     /// PDFKit keeps a page's /Tabs entry, which would make viewers ignore a

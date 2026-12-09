@@ -36,6 +36,50 @@ private enum Drag {
     case contentImage(PDFPage, ImageItem, BoxHandle?, start: CGPoint, current: CGRect, dragged: Bool)
     case contentEmpty(PDFPage, start: CGPoint, viewStart: CGPoint)
     case crop(PDFPage, start: CGPoint, current: CGPoint)
+    case areaMarquee(PDFPage, start: CGPoint, current: CGPoint)
+    case areaMove(AreaSelection, start: CGPoint, current: CGPoint, snapshot: CGImage?)
+    case areaResize(AreaSelection, BoxHandle, current: CGRect)
+    case rotate(RotateTarget, centre: CGPoint, start: CGFloat, base: CGFloat, delta: CGFloat)
+    case resizeTurned(TurnedTextBox, BoxHandle, startBox: CGRect, current: CGRect)
+}
+
+/// Something with a rotation handle: page text, a page image or a text box.
+private enum RotateTarget {
+    case line(PDFPage, TextLine)
+    case image(PDFPage, ImageItem)
+    case annotation(PDFAnnotation)
+
+    var page: PDFPage? {
+        switch self {
+        case .line(let p, _), .image(let p, _): return p
+        case .annotation(let a): return a.page
+        }
+    }
+    /// Corners in page space: bottom-left, bottom-right, top-right, top-left.
+    var corners: [CGPoint] {
+        switch self {
+        case .line(_, let l): return l.quad
+        case .image(_, let i): return i.quad
+        case .annotation(let a): return a.drawnCorners
+        }
+    }
+    /// The point it turns about (the engine turns text and images about the
+    /// middle of their bounds).
+    var centre: CGPoint {
+        switch self {
+        case .line(_, let l): return CGPoint(x: l.bounds.midX, y: l.bounds.midY)
+        case .image(_, let i): return CGPoint(x: i.bounds.midX, y: i.bounds.midY)
+        case .annotation(let a): return CGPoint(x: a.bounds.midX, y: a.bounds.midY)
+        }
+    }
+    /// Current angle, degrees anticlockwise in page space.
+    var angle: CGFloat {
+        switch self {
+        case .line(_, let l): return CGFloat(l.angle)
+        case .image(_, let i): return CGFloat(i.angle)
+        case .annotation(let a): return a.turn
+        }
+    }
 }
 
 private final class InlineEditor {
@@ -139,6 +183,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let cursor: NSCursor
         switch controller.tool {
         case .browse, .select, .tabOrder: cursor = .arrow
+        case .selectArea: cursor = .crosshair
         case .editContent, .highlight, .underline, .strikeout: cursor = .iBeam
         default: cursor = .crosshair
         }
@@ -168,6 +213,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             if a.isLine {
                 let (s, e) = a.absoluteLinePoints
                 if distance(pp, toSegment: s, e) < tol + a.borderWidth { return a }
+            } else if a.turn != 0 {
+                if TurnGeometry.contains(a.drawnCorners, pp) { return a }
             } else if a.bounds.insetBy(dx: -tol, dy: -tol).contains(pp) {
                 return a
             }
@@ -198,6 +245,15 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             drag = .crop(page, start: pp, current: pp)
             return
         }
+        if let target = rotateTarget, let tp = target.page {
+            let knob = rotationKnob(for: target.corners, on: tp).knob
+            if hypot(knob.x - p.x, knob.y - p.y) < handleSize + 2 {
+                let c = target.centre
+                let q = pdfView.pagePoint(p, on: tp)
+                drag = .rotate(target, centre: c, start: Self.degrees(from: c, to: q), base: target.angle, delta: 0)
+                return
+            }
+        }
 
         switch controller.tool {
         case .browse:
@@ -222,6 +278,11 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                             drag = .lineEnd(a, isStart: isStart, old: (a.bounds, a.startPoint, a.endPoint))
                             return
                         }
+                    }
+                } else if let t = a as? TurnedTextBox, t.turn != 0 {
+                    if let h = turnedHandle(at: p, for: t, on: ap) {
+                        drag = .resizeTurned(t, h, startBox: t.unturnedBox, current: t.unturnedBox)
+                        return
                     }
                 } else if canResize(a), let h = handle(at: p, for: a.bounds, on: ap) {
                     drag = .resizeAnnotation(a, h, startBounds: a.bounds, current: a.bounds)
@@ -248,6 +309,23 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 return
             }
             contentMouseDown(page: page, pp: pp, viewPoint: p)
+        case .selectArea:
+            if let sel = controller.areaSelection {
+                if let h = handle(at: p, for: sel.rect, on: sel.page) {
+                    drag = .areaResize(sel, h, current: sel.rect)
+                    return
+                }
+                let sp = pdfView.pagePoint(p, on: sel.page)
+                if sel.rect.contains(sp) {
+                    let scale = pdfView.scaleFactor * (window?.backingScaleFactor ?? 2)
+                    drag = .areaMove(sel, start: sp, current: sp, snapshot: AreaSnapshot.image(of: sel.page, rect: sel.rect, scale: scale))
+                    NSCursor.closedHand.set()
+                    return
+                }
+            }
+            controller.areaSelection = nil
+            let crop = page.bounds(for: .cropBox)
+            drag = .areaMarquee(page, start: Self.clamp(pp, to: crop), current: Self.clamp(pp, to: crop))
         case .ink:
             drag = .ink(page, [pp])
         case .highlight, .underline, .strikeout:
@@ -304,7 +382,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             let r: CGRect
             if let h {
                 var nr = h.resize(img.bounds, to: pp)
-                if h.x != 0 && h.y != 0 && !event.modifierFlags.contains(.shift) {
+                if h.x != 0 && h.y != 0 && (!event.modifierFlags.contains(.shift) || Self.isTurned(img)) {
                     // Corner handles keep the aspect ratio unless Shift is held.
                     let ar = img.bounds.width / max(img.bounds.height, 0.01)
                     let w = max(nr.width, nr.height * ar)
@@ -320,6 +398,35 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             break
         case .crop(let page, let start, _):
             drag = .crop(page, start: start, current: pdfView.pagePoint(p, on: page))
+        case .areaMarquee(let page, let start, _):
+            drag = .areaMarquee(page, start: start, current: Self.clamp(pdfView.pagePoint(p, on: page), to: page.bounds(for: .cropBox)))
+        case .areaMove(let sel, let start, _, let snap):
+            var q = pdfView.pagePoint(p, on: sel.page)
+            if event.modifierFlags.contains(.shift) {
+                // Keep to one direction.
+                if abs(q.x - start.x) > abs(q.y - start.y) { q.y = start.y } else { q.x = start.x }
+            }
+            drag = .areaMove(sel, start: start, current: q, snapshot: snap)
+        case .areaResize(let sel, let h, _):
+            let r = h.resize(sel.rect, to: pdfView.pagePoint(p, on: sel.page), minSize: 2)
+            drag = .areaResize(sel, h, current: r.intersection(sel.page.bounds(for: .cropBox)))
+        case .rotate(let target, let c, let start, let base, _):
+            guard let page = target.page else { break }
+            var delta = TurnGeometry.normalised(Self.degrees(from: c, to: pdfView.pagePoint(p, on: page)) - start)
+            if event.modifierFlags.contains(.shift) {
+                delta = TurnGeometry.normalised(((base + delta) / 15).rounded() * 15 - base)
+            }
+            drag = .rotate(target, centre: c, start: start, base: base, delta: delta)
+        case .resizeTurned(let t, let h, let startBox, _):
+            guard let page = t.page else { break }
+            let c0 = CGPoint(x: startBox.midX, y: startBox.midY)
+            let local = TurnGeometry.rotate(pdfView.pagePoint(p, on: page), about: c0, by: -t.turn)
+            let nr = h.resize(startBox, to: local, minSize: 8)
+            let centre = TurnGeometry.rotate(CGPoint(x: nr.midX, y: nr.midY), about: c0, by: t.turn)
+            let box = CGRect(x: centre.x - nr.width / 2, y: centre.y - nr.height / 2, width: nr.width, height: nr.height)
+            t.setGeometry(box: box, angle: t.turn)
+            pdfView.annotationsChanged(on: page)
+            drag = .resizeTurned(t, h, startBox: startBox, current: box)
         }
         needsDisplay = true
     }
@@ -381,7 +488,106 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             cropMode = false
             let r = CGRect.spanning(start, end).intersection(page.bounds(for: .mediaBox))
             if r.width > 10, r.height > 10 { controller.setCrop(page, to: r) }
+        case .areaMarquee(let page, let start, let end):
+            let r = CGRect.spanning(start, end)
+            let scale = pdfView.scaleFactor
+            if r.width * scale > 3, r.height * scale > 3 {
+                controller.areaSelection = AreaSelection(page: page, rect: r)
+            }
+        case .areaMove(let sel, let start, let end, _):
+            let d = CGVector(dx: end.x - start.x, dy: end.y - start.y)
+            if hypot(d.dx, d.dy) * pdfView.scaleFactor > 1 { controller.moveArea(by: d) }
+            window?.invalidateCursorRects(for: self)
+        case .areaResize(let sel, _, let r):
+            if r.width > 0.5, r.height > 0.5 { controller.areaSelection = AreaSelection(page: sel.page, rect: r) }
+        case .rotate(let target, _, _, _, let delta):
+            guard abs(delta) > 0.05 else { break }
+            switch target {
+            case .line(let page, let line): controller.rotateLine(line, on: page, by: Double(delta))
+            case .image(let page, let img): controller.rotateImage(img, on: page, by: Double(delta))
+            case .annotation(let a): controller.turnTextBox(a, to: a.turn + delta)
+            }
+        case .resizeTurned(let t, _, let startBox, let box):
+            t.setGeometry(box: startBox, angle: t.turn)
+            controller.setTurnedGeometry(t, box: box, angle: t.turn, actionName: "Resize")
         }
+    }
+
+    // MARK: Rotation and area helpers
+
+    /// What the rotation handle turns: the selected text box, or the selected
+    /// page text or image.
+    private var rotateTarget: RotateTarget? {
+        guard inline == nil else { return nil }
+        switch controller.tool {
+        case .select:
+            if let a = controller.selectedAnnotation, a.canTurn, a.page != nil { return .annotation(a) }
+        case .editContent:
+            switch controller.contentSelection {
+            case .line(let page, let line)? where line.notEditableReason == nil: return .line(page, line)
+            case .image(let page, let img)?: return .image(page, img)
+            default: break
+            }
+        default: break
+        }
+        return nil
+    }
+
+    /// Where the rotation handle sits: a knob on a short stalk above the
+    /// middle of the item's top edge, in overlay coordinates.
+    private func rotationKnob(for corners: [CGPoint], on page: PDFPage) -> (stalk: CGPoint, knob: CGPoint) {
+        let q = corners.map { pdfView.overlayPoint($0, on: page) }
+        let top = CGPoint(x: (q[2].x + q[3].x) / 2, y: (q[2].y + q[3].y) / 2)
+        let bottom = CGPoint(x: (q[0].x + q[1].x) / 2, y: (q[0].y + q[1].y) / 2)
+        var dx = top.x - bottom.x, dy = top.y - bottom.y
+        let len = hypot(dx, dy)
+        if len < 0.5 { dx = 0; dy = 1 } else { dx /= len; dy /= len }
+        return (top, CGPoint(x: top.x + dx * 22, y: top.y + dy * 22))
+    }
+
+    private static func degrees(from c: CGPoint, to p: CGPoint) -> CGFloat {
+        atan2(p.y - c.y, p.x - c.x) * 180 / .pi
+    }
+
+    private static func clamp(_ p: CGPoint, to r: CGRect) -> CGPoint {
+        CGPoint(x: min(max(p.x, r.minX), r.maxX), y: min(max(p.y, r.minY), r.maxY))
+    }
+
+    /// An image turned by something other than a quarter turn, whose side
+    /// handles would skew it.
+    private static func isTurned(_ img: ImageItem) -> Bool {
+        let a = img.angle.truncatingRemainder(dividingBy: 90)
+        return abs(a) > 0.5 && abs(a) < 89.5
+    }
+
+    private func turnedHandlePoints(for t: PDFAnnotation, on page: PDFPage) -> [(BoxHandle, CGPoint)] {
+        let box = t.unturnedBox
+        let c = CGPoint(x: box.midX, y: box.midY)
+        return BoxHandle.all.map { h in (h, pdfView.overlayPoint(TurnGeometry.rotate(h.point(in: box), about: c, by: t.turn), on: page)) }
+    }
+
+    private func turnedHandle(at p: CGPoint, for t: PDFAnnotation, on page: PDFPage) -> BoxHandle? {
+        turnedHandlePoints(for: t, on: page).first { hypot($0.1.x - p.x, $0.1.y - p.y) < handleSize / 2 + 3 }?.0
+    }
+
+    /// Page space to overlay coordinates for `page`.
+    private func pageToOverlay(_ page: PDFPage) -> CGAffineTransform {
+        let o = pdfView.overlayPoint(.zero, on: page)
+        let x = pdfView.overlayPoint(CGPoint(x: 100, y: 0), on: page)
+        let y = pdfView.overlayPoint(CGPoint(x: 0, y: 100), on: page)
+        return CGAffineTransform(a: (x.x - o.x) / 100, b: (x.y - o.y) / 100, c: (y.x - o.x) / 100, d: (y.y - o.y) / 100, tx: o.x, ty: o.y)
+    }
+
+    /// Where pasted content goes: next to the selected area, or the middle of
+    /// what is visible of the current page.
+    private func pasteTarget() -> (PDFPage, CGPoint)? {
+        if let sel = controller.areaSelection {
+            let v = PageGeometry.pageVector(CGVector(dx: 12, dy: -12), on: sel.page)
+            return (sel.page, CGPoint(x: sel.rect.midX + v.dx, y: sel.rect.midY + v.dy))
+        }
+        guard let page = pdfView.currentPage else { return nil }
+        let crop = page.bounds(for: .cropBox)
+        return (page, Self.clamp(pdfView.pagePoint(CGPoint(x: bounds.midX, y: bounds.midY), on: page), to: crop))
     }
 
     private func create(_ tool: Tool, on page: PDFPage, from start: CGPoint, to end: CGPoint) {
@@ -415,7 +621,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             return
         }
         if case .image(let sp, let img)? = controller.contentSelection, sp === page,
-           let h = handle(at: p, for: img.bounds, on: page) {
+           let h = handle(at: p, for: img.bounds, on: page), !Self.isTurned(img) || (h.x != 0 && h.y != 0) {
             drag = .contentImage(page, img, h, start: pp, current: img.bounds, dragged: false)
             return
         }
@@ -455,6 +661,14 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             (hovered == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
             return
         }
+        if controller.tool == .selectArea {
+            if let sel = controller.areaSelection, sel.rect.contains(pdfView.pagePoint(p, on: sel.page)) {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
+            return
+        }
         guard controller.tool == .editContent else { return }
         var line: Int? = nil, image: Int? = nil
         var page: PDFPage? = nil
@@ -472,12 +686,21 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if cropMode { NSCursor.crosshair.set() }
+        if cropMode || controller.tool == .selectArea { NSCursor.crosshair.set() }
         else if controller.tool == .editContent { NSCursor.iBeam.set() } else { super.cursorUpdate(with: event) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let m = NSMenu()
+        if controller.tool == .selectArea {
+            if controller.areaSelection != nil {
+                m.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "")
+                m.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
+                m.addItem(withTitle: "Delete", action: #selector(delete(_:)), keyEquivalent: "")
+            }
+            if controller.canPasteContent { m.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "") }
+            return m.items.isEmpty ? nil : m
+        }
         if controller.selectedAnnotation != nil || controller.contentSelection != nil {
             m.addItem(withTitle: "Delete", action: #selector(delete(_:)), keyEquivalent: "")
         }
@@ -504,6 +727,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         case 53:
             controller.selectedAnnotation = nil
             controller.contentSelection = nil
+            controller.areaSelection = nil
             cropMode = false
         case 36:
             if case .line(let page, let line)? = controller.contentSelection {
@@ -520,6 +744,13 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let page = controller.selectedAnnotation?.page ?? controller.contentSelection?.page
         let v = page.map { PageGeometry.pageVector(CGVector(dx: shownDX, dy: shownDY), on: $0) } ?? CGVector(dx: shownDX, dy: shownDY)
         let dx = v.dx, dy = v.dy
+        if controller.tool == .selectArea {
+            if let sel = controller.areaSelection {
+                let w = PageGeometry.pageVector(CGVector(dx: shownDX, dy: shownDY), on: sel.page)
+                controller.moveArea(by: w)
+            }
+            return
+        }
         if let a = controller.selectedAnnotation {
             controller.setBounds(a, from: a.bounds, to: a.bounds.offsetBy(dx: dx, dy: dy), actionName: "Move")
         } else if let sel = controller.contentSelection {
@@ -537,6 +768,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     func deleteSelection() {
+        if controller.tool == .selectArea {
+            if controller.areaSelection != nil { controller.eraseArea() } else { NSSound.beep() }
+            return
+        }
         if let a = controller.selectedAnnotation {
             controller.remove(a)
         } else if controller.contentSelection != nil {
@@ -549,7 +784,13 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     @objc func delete(_ sender: Any?) { deleteSelection() }
 
     @objc func copy(_ sender: Any?) {
-        if let a = controller.selectedAnnotation { OverlayView.clipboard = a.copy() as? PDFAnnotation }
+        if controller.tool == .selectArea {
+            controller.copyArea()
+            return
+        }
+        if let a = controller.selectedAnnotation {
+            OverlayView.clipboard = a is TurnedTextBox ? TurnedTextBox(copying: a, box: a.unturnedBox, angle: a.turn) : a.copy() as? PDFAnnotation
+        }
         else if case .line(_, let line)? = controller.contentSelection {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(line.text, forType: .string)
@@ -557,11 +798,23 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     @objc func cut(_ sender: Any?) {
+        if controller.tool == .selectArea {
+            controller.cutArea()
+            return
+        }
         copy(sender)
         deleteSelection()
     }
 
     @objc func paste(_ sender: Any?) {
+        // Page content (a PDF or an image from any app) in the content tools;
+        // annotations elsewhere.
+        if controller.tool == .selectArea || controller.tool == .editContent || OverlayView.clipboard == nil {
+            if controller.canPasteContent, let (page, centre) = pasteTarget() {
+                controller.pasteContent(on: page, at: centre)
+                return
+            }
+        }
         guard let src = OverlayView.clipboard, let page = controller.selectedAnnotation?.page ?? pdfView.currentPage else { return }
         pasteCopy(of: src, on: page)
     }
@@ -572,6 +825,13 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     private func pasteCopy(of src: PDFAnnotation, on page: PDFPage) {
+        if src.turn != 0 {
+            let n = TurnedTextBox(copying: src, box: src.unturnedBox.offsetBy(dx: 12, dy: -12), angle: src.turn)
+            controller.add(n, to: page, actionName: "Paste")
+            controller.selectedAnnotation = n
+            OverlayView.clipboard = TurnedTextBox(copying: n, box: n.unturnedBox, angle: n.turn)
+            return
+        }
         guard let n = src.copy() as? PDFAnnotation else { return }
         n.bounds = src.bounds.offsetBy(dx: 12, dy: -12)
         if n.isWidget, n.widgetControlType != .radioButtonControl, let name = n.fieldName {
@@ -586,12 +846,12 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(delete(_:)), #selector(cut(_:)):
-            return controller.selectedAnnotation != nil || controller.contentSelection != nil
-        case #selector(copy(_:)):
+        case #selector(delete(_:)), #selector(cut(_:)), #selector(copy(_:)):
+            if controller.tool == .selectArea { return controller.areaSelection != nil }
             return controller.selectedAnnotation != nil || controller.contentSelection != nil
         case #selector(paste(_:)):
-            return OverlayView.clipboard != nil
+            if controller.tool == .selectArea || controller.tool == .editContent { return controller.canPasteContent || OverlayView.clipboard != nil }
+            return OverlayView.clipboard != nil || controller.canPasteContent
         case #selector(selectAll(_:)):
             return false
         default:
@@ -647,6 +907,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         addSubview(field)
         layoutInlineEditor()
         window?.makeFirstResponder(field)
+        if field.frameCenterRotation != 0 { (field.currentEditor() as? NSTextView)?.drawsBackground = false }
         if let editor = field.currentEditor() {
             let count = (field.stringValue as NSString).length
             var loc = count
@@ -671,9 +932,23 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let font = NSFont(descriptor: ed.baseFont.fontDescriptor, size: max(4, ed.pageFontSize * scale)) ?? ed.baseFont
         if ed.field.font != font { ed.field.font = font }
         let r = pdfView.overlayRect(ed.pageRect, on: ed.page)
-        if case .freeText = ed.kind {
+        if case .freeText(let a) = ed.kind {
             ed.field.frameCenterRotation = 0
-            ed.field.frame = r
+            if a.turn != 0 {
+                // Lay the field over the box as turned on screen.
+                let box = a.unturnedBox
+                let c = pdfView.overlayPoint(CGPoint(x: box.midX, y: box.midY), on: ed.page)
+                let w = box.width * scale, h = box.height * scale
+                ed.field.frame = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+                // AppKit doesn't clip a turned field's editor to the field,
+                // so its background would run on past the box.
+                ed.field.wantsLayer = true
+                ed.field.layer?.masksToBounds = true
+                (ed.field.currentEditor() as? NSTextView)?.drawsBackground = false
+                ed.field.frameCenterRotation = CGFloat(PageGeometry.shownAngle(Double(a.turn), on: ed.page))
+            } else {
+                ed.field.frame = r
+            }
             return
         }
         // Lay the field along the text as it appears on screen: `angle` is
@@ -803,6 +1078,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             drawTabOrder(accent: accent)
         } else if controller.tool == .editContent && !cropMode {
             drawContentBoxes(accent: accent)
+        } else if controller.tool == .selectArea && !cropMode {
+            drawAreaSelection(accent: accent)
         } else if let a = controller.selectedAnnotation, let page = a.page {
             drawAnnotationSelection(a, on: page, accent: accent)
         }
@@ -848,6 +1125,20 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             path.setLineDash([4, 3], count: 2, phase: 0)
             accent.setStroke()
             path.stroke()
+        case .rotate(let target, let c, _, let base, let delta):
+            guard let page = target.page else { break }
+            let pts = target.corners.map { pdfView.overlayPoint(TurnGeometry.rotate($0, about: c, by: delta), on: page) }
+            let path = NSBezierPath()
+            path.move(to: pts[0])
+            for q in pts.dropFirst() { path.line(to: q) }
+            path.close()
+            path.lineWidth = 1.5
+            path.setLineDash([4, 3], count: 2, phase: 0)
+            accent.setStroke()
+            path.stroke()
+            let shownAngle = PageGeometry.shownAngle(Double(base + delta), on: page)
+            let box = CGRect.enclosing(pts)
+            drawTag(String(format: "%.0f°", shownAngle == -0 ? 0 : shownAngle), below: box)
         case .contentImage(let page, _, _, _, let r, true):
             let path = NSBezierPath(rect: pdfView.overlayRect(r, on: page))
             path.lineWidth = 1.5
@@ -1002,14 +1293,95 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             }
             return
         }
-        let r = pdfView.overlayRect(a.bounds, on: page)
-        let path = NSBezierPath(rect: r.insetBy(dx: -1, dy: -1))
-        path.lineWidth = 1.5
-        accent.setStroke()
-        path.stroke()
-        if canResize(a) {
-            for (_, hr) in handleRects(for: a.bounds, on: page) { drawHandle(hr, accent: accent, round: false) }
+        if a.turn != 0 {
+            let pts = a.drawnCorners.map { pdfView.overlayPoint($0, on: page) }
+            let path = NSBezierPath()
+            path.move(to: pts[0])
+            for q in pts.dropFirst() { path.line(to: q) }
+            path.close()
+            path.lineWidth = 1.5
+            accent.setStroke()
+            path.stroke()
+            for (_, q) in turnedHandlePoints(for: a, on: page) {
+                drawHandle(CGRect(x: q.x - handleSize / 2, y: q.y - handleSize / 2, width: handleSize, height: handleSize), accent: accent, round: false)
+            }
+        } else {
+            let r = pdfView.overlayRect(a.bounds, on: page)
+            let path = NSBezierPath(rect: r.insetBy(dx: -1, dy: -1))
+            path.lineWidth = 1.5
+            accent.setStroke()
+            path.stroke()
+            if canResize(a) {
+                for (_, hr) in handleRects(for: a.bounds, on: page) { drawHandle(hr, accent: accent, round: false) }
+            }
         }
+        if a.canTurn, inline == nil { drawRotationKnob(a.drawnCorners, on: page, accent: accent) }
+    }
+
+    private func drawRotationKnob(_ corners: [CGPoint], on page: PDFPage, accent: NSColor) {
+        let (stalk, knob) = rotationKnob(for: corners, on: page)
+        let line = NSBezierPath()
+        line.move(to: stalk)
+        line.line(to: knob)
+        line.lineWidth = 1.5
+        accent.setStroke()
+        line.stroke()
+        let r = CGRect(x: knob.x - 6, y: knob.y - 6, width: 12, height: 12)
+        accent.setFill()
+        NSBezierPath(ovalIn: r).fill()
+        NSColor.white.setStroke()
+        let ring = NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1))
+        ring.lineWidth = 1.5
+        ring.stroke()
+    }
+
+    /// Select Area: the selection (or the one being dragged out), and while
+    /// it is moved, the gap it leaves and the content following the pointer.
+    private func drawAreaSelection(accent: NSColor) {
+        var shown: (PDFPage, CGRect)? = controller.areaSelection.map { ($0.page, $0.rect) }
+        var showHandles = true
+        switch drag {
+        case .areaMarquee(let page, let start, let current):
+            shown = (page, CGRect.spanning(start, current))
+            showHandles = false
+        case .areaResize(let sel, _, let r):
+            shown = (sel.page, r)
+        case .areaMove(let sel, let start, let current, let snapshot):
+            NSColor.white.setFill()
+            pdfView.overlayRect(sel.rect, on: sel.page).fill()
+            let moved = sel.rect.offsetBy(dx: current.x - start.x, dy: current.y - start.y)
+            if let snapshot, let cg = NSGraphicsContext.current?.cgContext {
+                cg.saveGState()
+                cg.concatenate(pageToOverlay(sel.page))
+                cg.draw(snapshot, in: moved)
+                cg.restoreGState()
+            }
+            shown = (sel.page, moved)
+            showHandles = false
+        default:
+            break
+        }
+        guard let (page, rect) = shown else {
+            if pdfView.currentPage != nil {
+                drawBanner("Drag across the page to select an area. Then drag it to move it, or use Cut, Copy and Delete.")
+            }
+            return
+        }
+        let r = pdfView.overlayRect(rect, on: page)
+        let outline = NSBezierPath(rect: r)
+        outline.lineWidth = 1
+        NSColor.white.setStroke()
+        outline.stroke()
+        outline.setLineDash([5, 4], count: 2, phase: 0)
+        NSColor.black.setStroke()
+        outline.stroke()
+        accent.withAlphaComponent(0.06).setFill()
+        r.fill()
+        if showHandles {
+            for (_, hr) in handleRects(for: rect, on: page) { drawHandle(hr, accent: accent, round: false) }
+        }
+        let size = PageGeometry.shown(rect, on: page)
+        drawTag(String(format: "%.0f × %.0f pt", size.width, size.height), below: r)
     }
 
     private func drawHandle(_ r: CGRect, accent: NSColor, round: Bool) {
@@ -1054,14 +1426,32 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             pdfView.overlayRect(line.bounds, on: ed.page).insetBy(dx: -1, dy: -1).fill()
         }
         if let sel = controller.contentSelection, inline == nil {
-            let r = pdfView.overlayRect(sel.bounds, on: sel.page).insetBy(dx: -2, dy: -2)
-            let p = NSBezierPath(rect: r)
+            let corners: [CGPoint]
+            let angle: Double
+            switch sel {
+            case .line(_, let l): corners = l.quad; angle = l.angle
+            case .image(_, let i): corners = i.quad; angle = i.angle
+            }
+            let a = angle.truncatingRemainder(dividingBy: 90)
+            let p: NSBezierPath
+            if abs(a) > 0.5 && abs(a) < 89.5 {
+                let pts = corners.map { pdfView.overlayPoint($0, on: sel.page) }
+                p = NSBezierPath()
+                p.move(to: pts[0])
+                for q in pts.dropFirst() { p.line(to: q) }
+                p.close()
+            } else {
+                p = NSBezierPath(rect: pdfView.overlayRect(sel.bounds, on: sel.page).insetBy(dx: -2, dy: -2))
+            }
             p.lineWidth = 2
             accent.setStroke()
             p.stroke()
             if case .image(let page, let img) = sel {
-                for (_, hr) in handleRects(for: img.bounds, on: page) { drawHandle(hr, accent: accent, round: false) }
+                for (h, hr) in handleRects(for: img.bounds, on: page) where !Self.isTurned(img) || (h.x != 0 && h.y != 0) {
+                    drawHandle(hr, accent: accent, round: false)
+                }
             }
+            if rotateTarget != nil { drawRotationKnob(corners, on: sel.page, accent: accent) }
         }
     }
 }

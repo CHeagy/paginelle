@@ -30,11 +30,12 @@ swift test
 
 | Area | What you can do |
 | --- | --- |
-| **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
-| **Page images** | Select, move, resize or delete images drawn on the page. Insert new images from a file, or drop one on the page. |
+| **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, turn it with its round handle or the Rotation field, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
+| **Page images** | Select, move, resize, rotate or delete images drawn on the page. Insert new images from a file, or drop one on the page. |
+| **Parts of a page** | *Select Area* (⌃⌘4): drag across any part of a page, such as part of a scan, then drag the selection to move what's in it, or Cut, Copy or Delete it. Pictures are split at the edge of the selection, so the part you take is really gone from where it was. Paste puts a copied area, or a picture or PDF copied from another app, on any page. |
 | **Form fields** | Text fields, checkboxes, radio buttons, drop-downs, list boxes and push buttons. Set name, tooltip, read-only, required, default value, max length, multi-line, comb, alignment, choices, export values and appearance. |
 | **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
-| **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. |
+| **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
 | **Document** | Title, author, subject and keywords. Opens password-protected files and keeps the password when saving. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
 
@@ -68,6 +69,31 @@ Supported encodings include simple fonts (the standard encodings,
 ToUnicode maps and Type3 fonts. Supported filters: Flate (with PNG and TIFF
 predictors), ASCIIHex, ASCII85, RunLength and LZW.
 
+## How Select Area works
+
+The area is cut out of the page's own content stream, the same way text edits
+are. Text belongs to the area if the middle of its run is inside it. A shape
+that lies across the edge is drawn twice, each copy clipped to its side of the
+edge. A picture that lies across the edge is split pixel by pixel into two
+new images: the part that stays keeps the original pixels, with a mask where
+the piece was taken, and the piece is saved as JPEG if the original was JPEG
+and losslessly otherwise. So a moved part of a scan is a separate image in
+the file. Comments and form fields aren't part of the page content and stay
+where they are.
+
+Copy puts the area on the clipboard as a one-page PDF (and as a picture for
+apps that only take images). Pasting it draws that PDF on the page as a form
+XObject, so text stays text.
+
+## How turned text boxes are saved
+
+PDF text boxes have no standard way to say they are turned by any angle; a
+viewer draws whatever appearance the file gives it. A turned box keeps its
+angle and unturned size in private keys, and on saving it gets an appearance
+drawn turned, so Preview, Acrobat and browsers show it turned. Its rectangle
+in the file is the area the turned box covers. An app that rewrites the box
+(for example by editing its text) will draw it upright again.
+
 ## How tab order is saved
 
 PDF viewers tab through a page's fields in the order of its `/Annots`
@@ -91,9 +117,12 @@ still follow it.
 
 ## Limits
 
-- **Vector graphics** (drawn shapes, lines and charts made of paths) are shown
-  but can't be selected or edited. Only text and raster images are editable
-  page content.
+- **Vector graphics** (drawn shapes, lines and charts made of paths) can't be
+  selected one by one. Use Select Area to move, cut or copy them.
+- **Select Area** leaves the gap white, so on a scan of off-white paper the
+  gap shows. Shapes that set a clipping path are left where they are. Very
+  large images (over 40 megapixels) are clipped rather than split, so the
+  hidden part stays in the file.
 - **Vertical text** and text drawn at zero size can't be edited; the inspector
   says why.
 - **Reflow.** Edits work line by line. A longer line doesn't push the next line

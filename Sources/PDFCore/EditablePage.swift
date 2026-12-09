@@ -14,18 +14,23 @@ public struct TextEdit {
     public var fontName: String?
     /// Move by this much, in page coordinates.
     public var offset: CGSize?
+    /// Turn by this many degrees anticlockwise (in page coordinates) about the
+    /// middle of the line, before any move.
+    public var rotation: Double?
 
     public init(text: String? = nil, visualFontSize: Double? = nil, color: RGBColor? = nil,
-                fontName: String? = nil, offset: CGSize? = nil) {
+                fontName: String? = nil, offset: CGSize? = nil, rotation: Double? = nil) {
         self.text = text
         self.visualFontSize = visualFontSize
         self.color = color
         self.fontName = fontName
         self.offset = offset
+        self.rotation = rotation
     }
 
     public var isEmpty: Bool {
         text == nil && visualFontSize == nil && color == nil && fontName == nil && (offset == nil || offset == .zero)
+            && (rotation ?? 0) == 0
     }
 }
 
@@ -38,6 +43,7 @@ public final class EditablePage {
     public let page: PDFFile.PageInfo
     public let lines: [TextLine]
     public let images: [ImageItem]
+    let paths: [PathItem]
     let units: [StreamUnit]
     let finalDepth: Int
     let finalCTM: CGAffineTransform
@@ -56,6 +62,7 @@ public final class EditablePage {
         units = interp.units
         lines = LineBuilder.lines(from: interp.runs)
         images = interp.images
+        paths = interp.paths
         finalDepth = interp.finalDepth
         finalCTM = interp.finalCTM
     }
@@ -184,7 +191,7 @@ public final class EditablePage {
 
     /// Operators that put the text state back exactly as it was after `run`,
     /// so everything later in the stream draws where it did before.
-    private func restore(after run: TextRun, font: Bool, color: Bool) -> String {
+    func restore(after run: TextRun, font: Bool, color: Bool) -> String {
         var s = ""
         if color {
             if let sp = run.state.fillSpaceOp { s += sp + " " }
@@ -203,7 +210,7 @@ public final class EditablePage {
         return s
     }
 
-    private func removal(for run: TextRun) -> String {
+    func removal(for run: TextRun) -> String {
         restore(after: run, font: false, color: false)
     }
 
@@ -214,9 +221,18 @@ public final class EditablePage {
             fs *= v / line.visualFontSize
         }
         var startTm = run.startTm
+        var t = CGAffineTransform.identity
+        if let deg = edit.rotation, deg != 0 {
+            let c = CGPoint(x: line.bounds.midX, y: line.bounds.midY)
+            t = CGAffineTransform(translationX: -c.x, y: -c.y)
+                .concatenating(CGAffineTransform(rotationAngle: deg * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: c.x, y: c.y))
+        }
         if let off = edit.offset, off != .zero {
+            t = t.concatenating(CGAffineTransform(translationX: off.width, y: off.height))
+        }
+        if !t.isIdentity {
             let ctm = run.state.ctm
-            let t = CGAffineTransform(translationX: off.width, y: off.height)
             startTm = startTm.concatenating(ctm).concatenating(t).concatenating(ctm.inverted())
         }
         var s = ""
@@ -261,7 +277,7 @@ final class EditContext {
     private var replacements: [Int: [Int: String]] = [:]
     private var appended: [String] = []
     private var addedFonts: [Int: [String: PDFObject]] = [:]     // unit -> name -> font ref
-    private var addedXObjects: [String: PDFObject] = [:]
+    private var addedXObjects: [Int: [String: PDFObject]] = [:]   // unit -> name -> ref
     private var importMemos: [ObjectIdentifier: [Int: ObjRef]] = [:]
     private var importedFontNames: [Int: [ObjRef: String]] = [:]
 
@@ -278,6 +294,15 @@ final class EditContext {
         replacements[unit, default: [:]][op] = s
     }
 
+    /// Replaces a run of operators with `s`.
+    func replace(unit: Int, ops: ClosedRange<Int>, with s: String) {
+        replace(unit: unit, op: ops.lowerBound, with: s)
+        for i in ops.dropFirst() { replace(unit: unit, op: i, with: "") }
+    }
+
+    /// Entries to set in the page dictionary when finishing; `.null` removes one.
+    var pageDictChanges: [String: PDFObject] = [:]
+
     func append(_ s: String) { appended.append(s) }
 
     /// Operator text is built from Latin-1 strings so that every byte of an
@@ -290,7 +315,7 @@ final class EditContext {
     private func existingNames(unit: Int, category: String) -> Set<String> {
         var names = Set(page.file.resolveDict(page.units[unit].resources[category])?.keys ?? [])
         if category == "Font", let added = addedFonts[unit] { names.formUnion(added.keys) }
-        if category == "XObject" { names.formUnion(addedXObjects.keys) }
+        if category == "XObject", let added = addedXObjects[unit] { names.formUnion(added.keys) }
         return names
     }
 
@@ -329,9 +354,13 @@ final class EditContext {
 
     func addImageXObject(_ data: Data) throws -> String {
         let obj = try ImageEncoder.xobject(from: data, update: update)
-        let ref = update.add(obj)
-        let name = uniqueName("ImEd", unit: 0, category: "XObject")
-        addedXObjects[name] = .ref(ref)
+        return addXObject(.ref(update.add(obj)), unit: 0)
+    }
+
+    /// Makes `ref` drawable from content stream `unit` and returns its name.
+    func addXObject(_ ref: PDFObject, unit: Int, prefix: String = "ImEd") -> String {
+        let name = uniqueName(prefix, unit: unit, category: "XObject")
+        addedXObjects[unit, default: [:]][name] = ref
         return name
     }
 
@@ -346,7 +375,7 @@ final class EditContext {
             let isPage = unit.owner == .page
             let extra = isPage ? appended : []
             let fontsToAdd = addedFonts[unitIndex] ?? [:]
-            let xobjsToAdd = isPage ? addedXObjects : [:]
+            let xobjsToAdd = addedXObjects[unitIndex] ?? [:]
             if reps.isEmpty && extra.isEmpty && fontsToAdd.isEmpty && xobjsToAdd.isEmpty { continue }
 
             // New content: original bytes with replaced operator ranges spliced out.
@@ -402,6 +431,10 @@ final class EditContext {
                 if resourcesChanged || old.dict["Resources"] == nil { extraDict["Resources"] = .dict(resources) }
                 update.set(ref, .stream(PDFStream.flate(Data(out), extra: extraDict)))
             }
+        }
+        if !pageDictChanges.isEmpty {
+            for (k, v) in pageDictChanges { pageDict[k] = v == .null ? nil : v }
+            pageDictChanged = true
         }
         if pageDictChanged {
             // Inherited attributes become explicit so the page stands alone.

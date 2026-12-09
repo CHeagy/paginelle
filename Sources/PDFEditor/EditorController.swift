@@ -38,6 +38,7 @@ final class EditorController {
             if oldValue != tool {
                 selectedAnnotation = nil
                 contentSelection = nil
+                areaSelection = nil
                 pdfView?.toolChanged()
             }
         }
@@ -49,6 +50,10 @@ final class EditorController {
         didSet {
             revision += 1; onOverlayChanged?()
         }
+    }
+    /// Part of a page chosen with the Select Area tool.
+    var areaSelection: AreaSelection? {
+        didSet { revision += 1; onOverlayChanged?() }
     }
     /// Bumped on any change so the inspector re-reads annotation properties.
     var revision = 0
@@ -94,6 +99,7 @@ final class EditorController {
         contentCache.removeAll()
         selectedAnnotation = nil
         contentSelection = nil
+        areaSelection = nil
         pdfView?.document = pdf
         onPagesChanged?(true)
     }
@@ -334,6 +340,7 @@ final class EditorController {
         undoManager?.registerUndo(withTarget: self) { $0.swap(new, for: old, actionName: actionName) }
         undoManager?.setActionName(actionName)
         if contentSelection?.page === old { contentSelection = nil }
+        if areaSelection?.page === old { areaSelection = nil }
         onPageReplaced?(index)
         changed()
     }
@@ -379,7 +386,15 @@ final class EditorController {
     }
 
     func insertImage(from url: URL, on page: PDFPage, center: CGPoint?) {
-        guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else {
+        guard let data = try? Data(contentsOf: url) else {
+            presentError("That file isn't an image that can be placed.")
+            return
+        }
+        insertImage(data: data, on: page, center: center)
+    }
+
+    func insertImage(data: Data, on page: PDFPage, center: CGPoint?) {
+        guard let image = NSImage(data: data) else {
             presentError("That file isn't an image that can be placed.")
             return
         }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum Tool: Int, CaseIterable, Identifiable {
-    case browse, select, editContent
+    case browse, select, editContent, selectArea
     case textBox, note, highlight, underline, strikeout, ink, rectangle, oval, line, arrow, link
     case textField, checkbox, radio, dropdown, listBox, button
     case tabOrder
@@ -13,6 +13,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .browse: return "Read & Fill Forms"
         case .select: return "Select Annotations & Fields"
         case .editContent: return "Edit Text & Images"
+        case .selectArea: return "Select Area"
         case .textBox: return "Text Box"
         case .note: return "Note"
         case .highlight: return "Highlight"
@@ -39,6 +40,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .browse: return "hand.point.up.left"
         case .select: return "cursorarrow"
         case .editContent: return "character.cursor.ibeam"
+        case .selectArea: return "rectangle.dashed"
         case .textBox: return "textbox"
         case .note: return "note.text"
         case .highlight: return "highlighter"
@@ -63,7 +65,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     enum Group { case mode, markup, form }
     var group: Group {
         switch self {
-        case .browse, .select, .editContent: return .mode
+        case .browse, .select, .editContent, .selectArea: return .mode
         case .textField, .checkbox, .radio, .dropdown, .listBox, .button, .tabOrder: return .form
         default: return .markup
         }
@@ -96,8 +98,9 @@ enum Tool: Int, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .browse: return "Select text, follow links and fill in forms."
-        case .select: return "Click an annotation or form field to select it. Drag to move, drag handles to resize."
-        case .editContent: return "Click text to edit it, drag text or images to move them, click empty space to add text."
+        case .select: return "Click an annotation or form field to select it. Drag to move, drag handles to resize, drag a text box's round handle to rotate it."
+        case .editContent: return "Click text to edit it, drag text or images to move them, click empty space to add text. Drag the round handle to rotate."
+        case .selectArea: return "Drag across part of a page to select it, then drag the selection to move it. Cut, Copy, Paste and Delete work on it."
         case .highlight, .underline, .strikeout: return "Drag across text to mark it."
         case .ink: return "Drag to draw freehand."
         case .note: return "Click to add a note."

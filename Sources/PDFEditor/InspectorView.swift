@@ -13,6 +13,8 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if c.tool == .tabOrder {
                     TabOrderInspector(c: c)
+                } else if c.tool == .selectArea {
+                    AreaInspector(c: c)
                 } else if let a = c.selectedAnnotation {
                     AnnotationInspector(c: c, a: a)
                         .id(ObjectIdentifier(a))
@@ -79,6 +81,26 @@ struct CommitField: View {
             .onChange(of: value) { _, v in if !focused { text = v } }
             .onSubmit { commit(text) }
             .onChange(of: focused) { _, f in if !f && text != value { commit(text) } }
+    }
+}
+
+/// An angle as shown on screen, with buttons for quarter turns. `turn` gets
+/// the change in degrees, anticlockwise.
+struct RotationRow: View {
+    let angle: Double
+    let turn: (Double) -> Void
+    var body: some View {
+        Row(label: "Rotation") {
+            NumberField(value: angle == 0 ? 0 : angle, format: "%.1f") { v in
+                var d = (v - angle).truncatingRemainder(dividingBy: 360)
+                if d > 180 { d -= 360 }
+                if d <= -180 { d += 360 }
+                if abs(d) > 0.001 { turn(d) }
+            }
+            Text("°").foregroundStyle(.secondary)
+            Button { turn(90) } label: { Image(systemName: "rotate.left") }.help("Rotate 90° anticlockwise")
+            Button { turn(-90) } label: { Image(systemName: "rotate.right") }.help("Rotate 90° clockwise")
+        }
     }
 }
 
@@ -161,6 +183,7 @@ struct AnnotationInspector: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 120)
                 }
                 Row(label: "Border") { NumberField(value: Double(a.borderWidth), format: "%.1f") { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
+                RotationRow(angle: Double(TurnGeometry.normalised(a.turn))) { d in c.turnTextBox(a, to: a.turn + CGFloat(d)) }
             case "Square", "Circle":
                 Row(label: "Stroke") { ColorPicker("", selection: c.colorBinding(a, \.color, "Stroke Colour")).labelsHidden() }
                 Row(label: "Fill") {
@@ -281,7 +304,20 @@ struct AnnotationInspector: View {
                 Text("Y").foregroundStyle(.secondary)
                 NumberField(value: Double(b.minY)) { v in place(CGRect(x: b.minX, y: v, width: b.width, height: b.height), "Move") }
             }
-            if !a.isLine && !a.isTextMarkup && !a.isInk {
+            if let t = a as? TurnedTextBox, t.turn != 0 {
+                let box = t.unturnedBox
+                let resize: (CGFloat, CGFloat) -> Void = { w, h in
+                    c.setTurnedGeometry(t, box: CGRect(x: box.midX - w / 2, y: box.midY - h / 2, width: w, height: h), angle: t.turn, actionName: "Resize")
+                }
+                HStack {
+                    Text("W").foregroundStyle(.secondary)
+                    NumberField(value: Double(box.width)) { v in resize(max(8, CGFloat(v)), box.height) }
+                    Text("H").foregroundStyle(.secondary)
+                    NumberField(value: Double(box.height)) { v in resize(box.width, max(8, CGFloat(v))) }
+                }
+                Text("Width and height of the box before rotation; X and Y are the corner of the area it covers.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if !a.isLine && !a.isTextMarkup && !a.isInk {
                 HStack {
                     Text("W").foregroundStyle(.secondary)
                     NumberField(value: Double(b.width)) { v in place(CGRect(x: b.minX, y: b.minY, width: max(2, v), height: b.height), "Resize") }
@@ -468,9 +504,13 @@ struct LineInspector: View {
             Section(title: "Position") {
                 // Where the baseline starts and which way it runs, as shown.
                 let start = line.baselineStart.applying(PageGeometry.shownTransform(for: page))
-                Text(String(format: "x %.1f   y %.1f   (%.1f°)", start.x, start.y, PageGeometry.shownAngle(line.angle, on: page)))
+                Text(String(format: "x %.1f   y %.1f", start.x, start.y))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Text("Drag the text on the page to move it, or use the arrow keys.").font(.caption).foregroundStyle(.secondary)
+                if line.notEditableReason == nil {
+                    RotationRow(angle: PageGeometry.shownAngle(line.angle, on: page)) { d in c.rotateLine(line, on: page, by: d) }
+                }
+                Text("Drag the text on the page to move it, or use the arrow keys. Drag the round handle to rotate it; hold Shift to turn in 15° steps.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { load() }
@@ -523,6 +563,8 @@ struct ImageInspector: View {
         // Shown coordinates (see PageGeometry), so the numbers match what is
         // on screen even on a rotated or cropped page.
         let b = PageGeometry.shown(image.bounds, on: page)
+        let quarter = image.angle.truncatingRemainder(dividingBy: 90)
+        let turned = abs(quarter) > 0.5 && abs(quarter) < 89.5
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Image").font(.title3.weight(.semibold))
@@ -538,11 +580,21 @@ struct ImageInspector: View {
                 }
                 HStack {
                     Text("W").foregroundStyle(.secondary)
-                    NumberField(value: b.width) { place(CGRect(x: b.minX, y: b.minY, width: max(1, $0), height: b.height)) }
+                    // A turned image keeps its proportions; stretching the
+                    // box around it would skew it.
+                    NumberField(value: b.width) { v in
+                        let w = max(1, v)
+                        place(CGRect(x: b.minX, y: b.minY, width: w, height: turned ? b.height * w / b.width : b.height))
+                    }
                     Text("H").foregroundStyle(.secondary)
-                    NumberField(value: b.height) { place(CGRect(x: b.minX, y: b.minY, width: b.width, height: max(1, $0))) }
+                    NumberField(value: b.height) { v in
+                        let h = max(1, v)
+                        place(CGRect(x: b.minX, y: b.minY, width: turned ? b.width * h / b.height : b.width, height: h))
+                    }
                 }
-                Text("Drag the image to move it; drag a corner to resize (hold Shift to stretch).").font(.caption).foregroundStyle(.secondary)
+                RotationRow(angle: PageGeometry.shownAngle(image.angle, on: page)) { d in c.rotateImage(image, on: page, by: d) }
+                Text("Drag the image to move it; drag a corner to resize (hold Shift to stretch). Drag the round handle to rotate it.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -552,6 +604,42 @@ struct ImageInspector: View {
         if let np = c.editContent(of: page, actionName: "Move Image", { try $0.transform(image, to: r) }),
            let img = c.editablePage(for: np)?.images.first(where: { abs($0.bounds.minX - r.minX) < 0.5 && abs($0.bounds.minY - r.minY) < 0.5 }) {
             c.contentSelection = .image(np, img)
+        }
+    }
+}
+
+// MARK: - Select Area
+
+struct AreaInspector: View {
+    let c: EditorController
+
+    var body: some View {
+        let _ = c.revision
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Select Area").font(.title3.weight(.semibold))
+            if let sel = c.areaSelection {
+                let shown = PageGeometry.shown(sel.rect, on: sel.page)
+                Section(title: "Selection") {
+                    Text(String(format: "%.0f × %.0f pt at x %.0f, y %.0f", shown.width, shown.height, shown.minX, shown.minY))
+                        .font(.callout.monospacedDigit())
+                    HStack {
+                        Button("Cut") { c.cutArea() }
+                        Button("Copy") { c.copyArea() }
+                        Button("Delete", role: .destructive) { c.eraseArea() }
+                    }
+                    if let ep = c.editablePage(for: sel.page), !ep.hasContent(in: sel.rect) {
+                        Text("Nothing on the page is drawn here.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section(title: "How it works") {
+                Text("Drag across part of a page to select it. Drag the selection to move what's in it (hold Shift to keep to one direction), or nudge it with the arrow keys. Drag the handles to change the selection.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Moving, cutting and deleting change the page itself: text, pictures and drawings. Pictures are split at the edge of the selection, so the part you take is really removed. Comments and form fields stay where they are.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Paste puts a copied area, or a picture or PDF copied from another app, on the current page.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

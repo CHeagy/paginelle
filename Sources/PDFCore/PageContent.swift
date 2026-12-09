@@ -46,6 +46,7 @@ struct GState {
     var fillColorOp: String? = nil
     var fillColor: RGBColor = .black
     var fillComponents = 1
+    var lineWidth: Double = 1
 }
 
 /// One text-showing operator (Tj, TJ, ' or ").
@@ -103,6 +104,11 @@ public struct TextLine: Identifiable {
     public var angle: Double { runs[0].angle }
     public var bounds: CGRect { runs.map(\.bounds).reduce(CGRect.null) { $0.union($1) } }
     public var baselineStart: CGPoint { runs[0].baselineStart }
+    /// Corners along the text: bottom-left, bottom-right, top-right, top-left.
+    public var quad: [CGPoint] {
+        let f = runs[0].quad, l = runs[runs.count - 1].quad
+        return [f[0], l[1], l[2], f[3]]
+    }
 
     /// Why the line cannot be edited, or nil if it can.
     public var notEditableReason: String? {
@@ -120,7 +126,27 @@ public struct ImageItem: Identifiable {
     public let isInline: Bool
     /// Maps the unit square to user space.
     public let ctm: CGAffineTransform
+    /// The image XObject drawn, when it is an indirect object.
+    var xobject: ObjRef? = nil
     public var bounds: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1).applying(ctm) }
+    /// Corners as drawn: bottom-left, bottom-right, top-right, top-left of the
+    /// image's own square.
+    public var quad: [CGPoint] { [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)].map { $0.applying(ctm) } }
+    /// How far the image's bottom edge is turned from horizontal, in degrees.
+    public var angle: Double { atan2(Double(ctm.b), Double(ctm.a)) * 180 / .pi }
+}
+
+/// A painted path: the operators from its first construction operator to the
+/// one that paints it.
+struct PathItem {
+    let unitIndex: Int
+    let firstOp: Int
+    let lastOp: Int
+    let ctm: CGAffineTransform
+    /// Page-space bounds of the path's points, widened by the line width when stroked.
+    let bounds: CGRect
+    /// The path also sets the clipping path (W or W*), which lasts beyond it.
+    let clips: Bool
 }
 
 extension CGRect {
@@ -147,6 +173,7 @@ struct ContentInterpreter {
     var units: [StreamUnit] = []
     var runs: [TextRun] = []
     var images: [ImageItem] = []
+    var paths: [PathItem] = []
     var fonts: [String: PDFFont] = [:]   // keyed by unit index + resource name
     private var fontsByRef: [ObjRef: PDFFont] = [:]
     var finalDepth = 0
@@ -183,6 +210,13 @@ struct ContentInterpreter {
         var tlm = CGAffineTransform.identity
         var lineOffset = 0.0
         let baseDepth = stack.count
+        var pathStart: Int?
+        var pathPoints: [CGPoint] = []
+        var pathClips = false
+        func addPoints(_ n: [Double]) {
+            var i = 0
+            while i + 1 < n.count { pathPoints.append(CGPoint(x: n[i], y: n[i + 1]).applying(gs.ctm)); i += 2 }
+        }
 
         func nums(_ ops: [PDFObject]) -> [Double] { ops.compactMap { $0.doubleValue } }
 
@@ -197,6 +231,29 @@ struct ContentInterpreter {
             case "BT":
                 tm = .identity; tlm = .identity; lineOffset = 0
             case "ET": break
+            case "w": gs.lineWidth = o.first?.doubleValue ?? 1
+            case "m", "l", "c", "v", "y", "h", "re":
+                if pathStart == nil { pathStart = opIndex; pathPoints = []; pathClips = false }
+                let n = nums(o)
+                if op.op == "re", n.count == 4 {
+                    addPoints([n[0], n[1], n[0] + n[2], n[1], n[0] + n[2], n[1] + n[3], n[0], n[1] + n[3]])
+                } else {
+                    addPoints(n)
+                }
+            case "W", "W*":
+                pathClips = true
+            case "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n":
+                if let first = pathStart, op.op != "n" || pathClips {
+                    var r = CGRect.enclosing(pathPoints)
+                    if ["S", "s", "B", "B*", "b", "b*"].contains(op.op) {
+                        let scale = sqrt(abs(gs.ctm.a * gs.ctm.d - gs.ctm.b * gs.ctm.c))
+                        let pad = max(gs.lineWidth, 1) * scale / 2
+                        r = r.insetBy(dx: -pad, dy: -pad)
+                    }
+                    paths.append(PathItem(unitIndex: unitIndex, firstOp: first, lastOp: opIndex, ctm: gs.ctm,
+                                          bounds: r, clips: pathClips || op.op == "n"))
+                }
+                pathStart = nil
             case "Tc": gs.text.charSpacing = o.first?.doubleValue ?? 0
             case "Tw": gs.text.wordSpacing = o.first?.doubleValue ?? 0
             case "Tz": gs.text.hScale = (o.first?.doubleValue ?? 100) / 100
@@ -293,7 +350,8 @@ struct ContentInterpreter {
                 guard case .stream(let s) = xo else { continue }
                 let sub = s.dict["Subtype"]?.nameValue
                 if sub == "Image" {
-                    images.append(ImageItem(id: images.count, unitIndex: unitIndex, opIndex: opIndex, isInline: false, ctm: gs.ctm))
+                    images.append(ImageItem(id: images.count, unitIndex: unitIndex, opIndex: opIndex, isInline: false, ctm: gs.ctm,
+                                            xobject: entry.refValue))
                 } else if sub == "Form", depth < 12, let ref = entry.refValue {
                     guard let data = try? s.decoded() else { continue }
                     var inner = gs

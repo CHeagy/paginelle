@@ -37,6 +37,7 @@ swift test
 | **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
 | **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
+| **Viewing** | Zoom with ⌘ and the scroll wheel (or a two-finger scroll), about the pointer, in any tool; or with ⌘+ / ⌘− and the toolbar. Annotations stay sharp at every zoom. |
 | **Document** | Title, author, subject and keywords. Opens password-protected files and keeps the password when saving. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
 
 Every change can be undone. Documents autosave in place, like Preview.

@@ -30,6 +30,7 @@ final class EditorPDFView: PDFView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        watchZoomScrolls()
         observeScrolling()
         gestureRecognizers.forEach(routeThroughGate)
         updateGestureRecognizers()
@@ -110,6 +111,55 @@ final class EditorPDFView: PDFView {
         sharpenAnnotationsSoon()
         if n.name == .PDFViewPageChanged, let p = currentPage, let d = document {
             controller.currentPageIndex = d.index(for: p)
+        }
+    }
+
+    // MARK: ⌘-scroll zoom
+
+    private var zoomScrollMonitor: Any?
+
+    /// ⌘ with the scroll wheel (or a two-finger scroll) zooms about the
+    /// pointer. Watched for the whole window, as in Read & Fill Forms the
+    /// overlay steps aside and scrolls go straight to PDFKit's views.
+    private func watchZoomScrolls() {
+        if let m = zoomScrollMonitor { NSEvent.removeMonitor(m); zoomScrollMonitor = nil }
+        guard window != nil else { return }
+        zoomScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, event.window === window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
+                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return event }
+            zoom(by: event)
+            return nil
+        }
+    }
+
+    private func zoom(by event: NSEvent) {
+        // Lines from a mouse wheel; points, many times a second, from a trackpad.
+        let dy = event.scrollingDeltaY
+        guard dy != 0, let doc = documentView, let sv = scrollView else { return }
+        let step = event.hasPreciseScrollingDeltas ? 0.005 : 0.1
+        let target = min(max(scaleFactor * exp(dy * step), minScaleFactor), maxScaleFactor)
+        guard abs(target - scaleFactor) > 0.0001 else { return }
+
+        // Keep the point of the page under the pointer where it is,
+        // scrolling by however far PDFKit now shows it from the pointer.
+        let p = convert(event.locationInWindow, from: nil)
+        guard let page = page(for: p, nearest: true) else { return }
+        let onPage = convert(p, to: page)
+        autoScales = false
+        scaleFactor = target
+        layoutDocumentView()
+        let clip = sv.contentView
+        for _ in 0..<3 {
+            let now = convert(onPage, from: page)
+            let dx = now.x - p.x, dy = now.y - p.y
+            if abs(dx) < 0.25 && abs(dy) < 0.25 { break }
+            // On-screen points per point of the document view.
+            let mag = clip.frame.width / max(clip.bounds.width, 1)
+            let ySign: CGFloat = doc.isFlipped == isFlipped ? 1 : -1
+            let origin = CGPoint(x: clip.bounds.minX + dx / mag, y: clip.bounds.minY + ySign * dy / mag)
+            clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
+            sv.reflectScrolledClipView(clip)
         }
     }
 

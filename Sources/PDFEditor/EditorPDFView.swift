@@ -15,7 +15,7 @@ final class EditorPDFView: PDFView {
         autoScales = true
         displayMode = .singlePageContinuous
         displaysPageBreaks = true
-        backgroundColor = NSColor.windowBackgroundColor
+        backgroundColor = Theme.canvas
         overlay.pdfView = self
         overlay.frame = bounds
         overlay.autoresizingMask = [.width, .height]

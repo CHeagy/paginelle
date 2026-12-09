@@ -4,6 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Creating the controller early makes it the shared one.
         _ = DocumentController()
+        Theme.apply()
         _ = FieldRotation.install
         NSApp.mainMenu = MainMenu.build()
     }

@@ -31,7 +31,8 @@ struct ToolStrip: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(Color.panel)
+        .tint(.brandBlue)
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -57,7 +58,7 @@ struct ToolStrip: View {
                     Image(systemName: t.symbol)
                         .frame(width: 26, height: 22)
                         .foregroundStyle(c.tool == t ? Color.white : Color.primary)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(c.tool == t ? Color.accentColor : Color.clear))
+                        .background(RoundedRectangle(cornerRadius: 5).fill(c.tool == t ? Color.brandBlue : Color.clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

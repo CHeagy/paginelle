@@ -28,7 +28,7 @@ final class PageSidebarController: NSViewController, NSCollectionViewDataSource,
         collection.delegate = self
         collection.isSelectable = true
         collection.allowsMultipleSelection = true
-        collection.backgroundColors = [.clear]
+        collection.backgroundColors = [Theme.panel]
         collection.register(ThumbnailItem.self, forItemWithIdentifier: ThumbnailItem.id)
         collection.registerForDraggedTypes([pageDragType, .fileURL])
         collection.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -38,8 +38,22 @@ final class PageSidebarController: NSViewController, NSCollectionViewDataSource,
         let scroll = NSScrollView()
         scroll.documentView = collection
         scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        view = scroll
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.panel
+        // A navy backing for the whole column, title bar area included, over the
+        // sidebar's own translucent material.
+        let backing = NSView()
+        backing.wantsLayer = true
+        backing.layer?.backgroundColor = Theme.panel.cgColor
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        backing.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: backing.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: backing.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: backing.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: backing.trailingAnchor),
+        ])
+        view = backing
 
         NotificationCenter.default.addObserver(self, selector: #selector(currentPageChanged), name: .PDFViewPageChanged, object: nil)
     }
@@ -246,7 +260,7 @@ final class ThumbnailItem: NSCollectionViewItem {
 
     private func updateSelection() {
         view.layer?.cornerRadius = 6
-        view.layer?.backgroundColor = isSelected ? NSColor.controlAccentColor.withAlphaComponent(0.25).cgColor : nil
+        view.layer?.backgroundColor = isSelected ? Theme.blue.withAlphaComponent(0.35).cgColor : nil
         label.textColor = isSelected ? .labelColor : .secondaryLabelColor
     }
 }

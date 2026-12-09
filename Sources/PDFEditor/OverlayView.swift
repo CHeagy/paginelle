@@ -1136,7 +1136,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let pdfView else { return }
-        let accent = NSColor.controlAccentColor
+        let accent = Theme.blue
 
         if controller.tool == .tabOrder {
             drawTabOrder(accent: accent)
@@ -1458,7 +1458,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     private func drawContentBoxes(accent: NSColor) {
-        let lineColor = NSColor.systemBlue.withAlphaComponent(0.28)
+        let lineColor = Theme.blue.withAlphaComponent(0.28)
         let imageColor = NSColor.systemOrange.withAlphaComponent(0.45)
         for page in pdfView.visiblePages {
             guard let ep = controller.editablePage(for: page) else { continue }
@@ -1466,10 +1466,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 let r = pdfView.overlayRect(line.bounds, on: page).insetBy(dx: -1, dy: -1)
                 let hovered = page === hoverPage && line.id == hoverLine
                 if hovered {
-                    NSColor.systemBlue.withAlphaComponent(0.08).setFill()
+                    Theme.blue.withAlphaComponent(0.08).setFill()
                     r.fill()
                 }
-                (hovered ? NSColor.systemBlue.withAlphaComponent(0.7) : lineColor).setStroke()
+                (hovered ? Theme.blue.withAlphaComponent(0.7) : lineColor).setStroke()
                 let p = NSBezierPath(rect: r)
                 p.lineWidth = hovered ? 1 : 0.5
                 p.stroke()

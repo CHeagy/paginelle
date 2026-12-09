@@ -30,6 +30,7 @@ struct InspectorView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .tint(.brandBlue)
     }
 
     private func selectionID(_ s: ContentSelection) -> String {
@@ -1034,7 +1035,7 @@ struct TabOrderInspector: View {
                 .font(.caption.monospacedDigit().weight(.bold))
                 .foregroundStyle(.white)
                 .frame(minWidth: 20, minHeight: 18)
-                .background(Capsule().fill(c.tabOrderHover == stop.id ? Color.orange : Color.accentColor))
+                .background(Capsule().fill(c.tabOrderHover == stop.id ? Color.orange : Color.brandBlue))
             Image(systemName: symbol(for: stop.first)).foregroundStyle(.secondary).frame(width: 16)
             Text(stop.name).lineLimit(1).truncationMode(.middle)
             if stop.widgets.count > 1 {

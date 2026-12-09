@@ -27,6 +27,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Paginelle"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$BUILD_DIR/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# The accent colour (the icon's ribbon blue) for standard controls.
+xcrun actool Resources/Assets.xcassets --compile "$APP/Contents/Resources" --platform macosx \
+    --minimum-deployment-target 14.0 --accent-color AccentColor \
+    --output-partial-info-plist "$BUILD_DIR/assets.plist" >/dev/null
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "==> Signing (ad-hoc)"

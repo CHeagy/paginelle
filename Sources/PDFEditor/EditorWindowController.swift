@@ -23,6 +23,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 760, height: 480)
         window.toolbarStyle = .unified
+        Theme.style(window)
         super.init(window: window)
         window.delegate = self
 
@@ -399,6 +400,8 @@ final class BelowTitlebarController: NSViewController {
 
     override func loadView() {
         let container = NSView()
+        container.wantsLayer = true
+        container.layer?.backgroundColor = Theme.panel.cgColor
         addChild(content)
         let v = content.view
         v.translatesAutoresizingMaskIntoConstraints = false

@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>PDF Editor</string>
+    <string>Paginelle</string>
     <key>CFBundleDisplayName</key>
-    <string>PDF Editor</string>
+    <string>Paginelle</string>
     <key>CFBundleExecutable</key>
-    <string>PDFEditor</string>
+    <string>Paginelle</string>
     <key>CFBundleIdentifier</key>
     <string>com.claireheagy.pdfeditor</string>
     <key>CFBundlePackageType</key>

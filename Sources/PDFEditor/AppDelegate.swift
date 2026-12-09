@@ -60,8 +60,8 @@ enum MainMenu {
     }
 
     private static func appMenu() -> NSMenu {
-        let m = NSMenu(title: "PDF Editor")
-        m.addItem(item("About PDF Editor", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        let m = NSMenu(title: "Paginelle")
+        m.addItem(item("About Paginelle", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         m.addItem(.separator())
         let services = NSMenu(title: "Services")
         let s = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
@@ -69,11 +69,11 @@ enum MainMenu {
         NSApp.servicesMenu = services
         m.addItem(s)
         m.addItem(.separator())
-        m.addItem(item("Hide PDF Editor", #selector(NSApplication.hide(_:)), "h"))
+        m.addItem(item("Hide Paginelle", #selector(NSApplication.hide(_:)), "h"))
         m.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
         m.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
         m.addItem(.separator())
-        m.addItem(item("Quit PDF Editor", #selector(NSApplication.terminate(_:)), "q"))
+        m.addItem(item("Quit Paginelle", #selector(NSApplication.terminate(_:)), "q"))
         return m
     }
 

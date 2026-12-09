@@ -1,4 +1,4 @@
-# PDF Editor
+# Paginelle
 
 A native macOS PDF editor in Swift and AppKit, with no third-party dependencies.
 It edits a PDF's own content (the text and images on the page) as well as
@@ -16,7 +16,7 @@ and saving.
 
 ```bash
 ./build.sh
-open "dist/PDF Editor.app"
+open dist/Paginelle.app
 ```
 
 Requires macOS 14+ and the Swift toolchain (Xcode Command Line Tools are
@@ -99,7 +99,7 @@ Text fields turn in quarter turns, stored as the standard `/MK /R` setting,
 which Acrobat and browser viewers use to draw the field turned, including
 when someone types in it. Each turned field also gets a turned appearance.
 Preview and other apps built on PDFKit ignore both and draw the field
-upright, with its text squeezed in; PDF Editor draws and fills them turned.
+upright, with its text squeezed in; Paginelle draws and fills them turned.
 
 ## How tab order is saved
 
@@ -144,9 +144,9 @@ still follow it.
 ```
 Sources/PDFCore/      PDF engine: lexer, objects, filters, xref, writer,
                       content streams, fonts, CMaps, TrueType, editing
-Sources/PDFEditor/    The app: document, window, overlay, tools, inspector,
-                      page sidebar, menus, icon
+Sources/PDFEditor/    The app (its module keeps its first name): document,
+                      window, overlay, tools, inspector, page sidebar, menus, icon
 Tests/PDFCoreTests/   Engine tests, including a round trip through a real-world PDF
 Resources/Info.plist  Bundle info and the PDF document type
-build.sh              Builds, renders the icon and signs dist/PDF Editor.app
+build.sh              Builds, renders the icon and signs dist/Paginelle.app
 ```

@@ -89,14 +89,63 @@ final class EditorPDFView: PDFView {
     override func layout() {
         super.layout()
         observeScrolling()
+        sharpenAnnotationsSoon()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        sharpenAnnotationsSoon()
     }
 
     @objc private func viewChanged(_ n: Notification) {
         observeScrolling()
         overlay.viewDidScrollOrZoom()
+        sharpenAnnotationsSoon()
         if n.name == .PDFViewPageChanged, let p = currentPage, let d = document {
             controller.currentPageIndex = d.index(for: p)
         }
+    }
+
+    // PDFKit draws annotations into layers of their own at one pixel per
+    // point and stretches them with the page, so text in annotations is
+    // soft on a Retina screen and blocky when zoomed in, while the page
+    // itself is redrawn sharp. These set each annotation layer's resolution
+    // to the pixels it covers on screen, and redraw it when that changes.
+
+    private var sharpenPending = false
+
+    /// Sharpens annotation layers after PDFKit has made any it needs for the
+    /// current view (it makes them lazily, as pages come into view).
+    func sharpenAnnotationsSoon() {
+        guard !sharpenPending else { return }
+        sharpenPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            sharpenPending = false
+            sharpenAnnotationLayers()
+        }
+    }
+
+    private func sharpenAnnotationLayers() {
+        guard let root = layer, let window else { return }
+        let backing = window.backingScaleFactor
+        // Keep a layer's bitmap to a sensible size however far in it is zoomed.
+        let maxPixels: CGFloat = 4096
+        func visit(_ l: CALayer) {
+            if NSStringFromClass(type(of: l)).contains("AnnotationEffect"), l.bounds.width > 0, l.bounds.height > 0 {
+                let onScreen = l.convert(l.bounds, to: root)
+                var scale = max(onScreen.width / l.bounds.width, onScreen.height / l.bounds.height) * backing
+                scale = min(scale, maxPixels / max(l.bounds.width, l.bounds.height))
+                scale = max(scale, backing)
+                // Redraw only on a real change, so scrolling doesn't redraw.
+                if abs(scale - l.contentsScale) / l.contentsScale > 0.05 {
+                    l.contentsScale = scale
+                    l.setNeedsDisplay()
+                }
+            }
+            l.sublayers?.forEach(visit)
+        }
+        visit(root)
     }
 
     var scrollView: NSScrollView? {

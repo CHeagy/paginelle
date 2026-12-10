@@ -30,11 +30,21 @@ final class EditorController {
     @ObservationIgnored var onPagesChanged: ((_ reloadAll: Bool) -> Void)?
     @ObservationIgnored var onPageReplaced: ((Int) -> Void)?
     @ObservationIgnored var onOverlayChanged: (() -> Void)?
+    /// Asks for the owner password of a PDF that limits changes.
+    @ObservationIgnored var onNeedsOwnerPassword: (() -> Void)?
+    /// Opens the Security sheet.
+    @ObservationIgnored var onShowSecurity: (() -> Void)?
 
     var pdf: PDFDocument { document.pdf }
 
     var tool: Tool = .select {
         didSet {
+            // A PDF that limits changes is read-only until its owner password is given.
+            if tool != .browse, isRestricted {
+                tool = .browse
+                onNeedsOwnerPassword?()
+                return
+            }
             if oldValue != tool {
                 selectedAnnotation = nil
                 contentSelection = nil
@@ -89,6 +99,64 @@ final class EditorController {
     }
 
     var undoManager: UndoManager? { document.undoManager }
+
+    // MARK: - Security
+
+    /// The open PDF limits changes and its owner password hasn't been given,
+    /// so PDFKit refuses edits: the editing tools and commands ask for it.
+    var isRestricted: Bool {
+        _ = revision
+        guard pdf.isEncrypted, !pdf.isLocked, pdf.permissionsStatus != .owner else { return false }
+        return !(document.encryption?.allowsEverything ?? false)
+    }
+
+    /// Changing the protection of an encrypted file takes its owner password.
+    var canChangeSecurity: Bool {
+        _ = revision
+        return !pdf.isEncrypted || pdf.permissionsStatus == .owner
+    }
+
+    /// A security change that hasn't been saved yet.
+    var securityPending = false
+
+    /// The protection the next save writes, as passwords known and limits.
+    var effectiveSecurity: (protected: Bool, needsOpenPassword: Bool, permissions: Permissions?) {
+        _ = revision
+        if let s = document.newSecurity {
+            return (s.isProtected, !s.openPassword.isEmpty, s.limits ? s.permissions : nil)
+        }
+        guard let info = document.encryption else { return (false, false, nil) }
+        return (true, document.neededOpenPassword, info.allowsEverything ? nil : Permissions(info))
+    }
+
+    /// Tries a password as the owner password. True if it lifted the limits.
+    func unlockAsOwner(_ password: String) -> Bool {
+        _ = pdf.unlock(withPassword: password)
+        // `unlock` succeeds for any password once a file is open; the
+        // permission level says whether this one was the owner's.
+        guard pdf.permissionsStatus == .owner else { return false }
+        document.ownerPassword = password
+        changed()
+        return true
+    }
+
+    func setSecurity(_ settings: SecuritySettings?) {
+        let old = document.newSecurity
+        let oldPending = securityPending
+        document.newSecurity = settings
+        securityPending = true
+        undoManager?.registerUndo(withTarget: self) { c in
+            c.setSecurity(old)
+            c.securityPending = oldPending
+        }
+        undoManager?.setActionName(settings?.isProtected == false ? "Remove Protection" : "Change Security")
+        changed()
+    }
+
+    /// Called after a save that wrote `settings`.
+    func securitySaved(_ settings: SecuritySettings?) {
+        if settings == document.newSecurity { securityPending = false }
+    }
 
     func changed() {
         revision += 1

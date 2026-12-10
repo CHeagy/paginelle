@@ -77,7 +77,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             self?.pdfView.overlay.needsDisplay = true
             self?.sidebar.scheduleThumbnailRefresh()
         }
-        controller.tool = .select
+        controller.onNeedsOwnerPassword = { [weak self] in self?.askForOwnerPassword() }
+        controller.onShowSecurity = { [weak self] in self?.showSecurity(nil) }
+        controller.tool = controller.isRestricted ? .browse : .select
         window.setFrameAutosaveName("PDFEditorWindow")
         if !window.setFrameUsingName("PDFEditorWindow") { window.center() }
     }
@@ -106,9 +108,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         alert.beginSheetModal(for: window) { [weak self] resp in
             guard let self else { return }
             if resp == .alertFirstButtonReturn {
-                if self.controller.pdf.unlock(withPassword: field.stringValue) {
-                    self.doc.openPassword = field.stringValue
+                let pw = field.stringValue
+                if self.controller.pdf.unlock(withPassword: pw) {
+                    if self.controller.pdf.permissionsStatus == .owner {
+                        self.doc.ownerPassword = pw
+                        // Owner and open passwords are the same when nothing is limited.
+                        if self.doc.encryption?.allowsEverything ?? true { self.doc.openPassword = pw }
+                    } else {
+                        self.doc.openPassword = pw
+                    }
                     self.controller.documentReloaded()
+                    if self.controller.isRestricted { self.controller.tool = .browse }
                 } else {
                     self.askForPassword(failed: true)
                 }
@@ -116,6 +126,32 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 self.doc.close()
             }
         }
+    }
+
+    /// Asks for the owner password of a PDF that limits changes.
+    func askForOwnerPassword(failed: Bool = false) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = failed ? "That isn't the owner password" : "This PDF limits changes"
+        alert.informativeText = "Enter its owner password to edit it or change its security."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Unlock")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .alertFirstButtonReturn else { return }
+            if !self.controller.unlockAsOwner(field.stringValue) {
+                DispatchQueue.main.async { self.askForOwnerPassword(failed: true) }
+            }
+        }
+    }
+
+    /// False, after asking for the owner password, when the PDF limits changes.
+    private func mayEdit() -> Bool {
+        guard controller.isRestricted else { return true }
+        askForOwnerPassword()
+        return false
     }
 
     // MARK: Toolbar
@@ -192,23 +228,32 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: Pages
 
-    @objc func rotateLeft(_ sender: Any?) { controller.rotate(targetPages, by: -90) }
-    @objc func rotateRight(_ sender: Any?) { controller.rotate(targetPages, by: 90) }
+    @objc func rotateLeft(_ sender: Any?) {
+        guard mayEdit() else { return }
+        controller.rotate(targetPages, by: -90)
+    }
+    @objc func rotateRight(_ sender: Any?) {
+        guard mayEdit() else { return }
+        controller.rotate(targetPages, by: 90)
+    }
 
     /// Keyboard and menu alternative to dragging thumbnails.
     @objc func movePagesUp(_ sender: Any?) {
+        guard mayEdit() else { return }
         let pages = targetPages
         guard let first = pages.first, first > 0 else { return }
         controller.movePages(pages, to: first - 1)
     }
 
     @objc func movePagesDown(_ sender: Any?) {
+        guard mayEdit() else { return }
         let pages = targetPages
         guard let last = pages.last, last < controller.pdf.pageCount - 1 else { return }
         controller.movePages(pages, to: last + 2)
     }
 
     @objc func insertBlankPage(_ sender: Any?) {
+        guard mayEdit() else { return }
         let after = targetPages.last ?? 0
         let size = controller.pdf.page(at: after)?.bounds(for: .mediaBox).size ?? CGSize(width: 612, height: 792)
         controller.insert([PageFactory.blankPage(size: size)], at: after + 1, actionName: "Insert Blank Page")
@@ -216,6 +261,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func insertPagesFromFile(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf, .image]
@@ -233,17 +279,20 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func duplicatePages(_ sender: Any?) {
+        guard mayEdit() else { return }
         let idx = targetPages
         let copies = idx.compactMap { controller.pdf.page(at: $0)?.copy() as? PDFPage }
         controller.insert(copies, at: (idx.last ?? 0) + 1, actionName: "Duplicate Page")
     }
 
     @objc func deletePages(_ sender: Any?) {
+        guard mayEdit() else { return }
         controller.removePages(at: targetPages, actionName: targetPages.count > 1 ? "Delete Pages" : "Delete Page")
         controller.selectedPageIndexes = []
     }
 
     @objc func extractPages(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window else { return }
         let idx = targetPages
         let out = PDFDocument()
@@ -260,12 +309,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func cropToSelection(_ sender: Any?) {
+        guard mayEdit() else { return }
         if controller.tool == .browse { controller.tool = .select }
         pdfView.overlay.cropMode = true
         window?.makeFirstResponder(pdfView.overlay)
     }
 
     @objc func removeCrop(_ sender: Any?) {
+        guard mayEdit() else { return }
         for i in targetPages {
             if let p = controller.pdf.page(at: i) { controller.setCrop(p, to: nil) }
         }
@@ -274,6 +325,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     // MARK: Content
 
     @objc func insertImage(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window, let page = pdfView.currentPage else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
@@ -285,12 +337,22 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func showFindReplace(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window else { return }
         let host = NSHostingController(rootView: FindReplaceView(c: controller, close: { [weak window] in
             if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         }))
         let sheet = NSWindow(contentViewController: host)
         window.beginSheet(sheet)
+    }
+
+    @objc func showSecurity(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        guard controller.canChangeSecurity else { askForOwnerPassword(); return }
+        let host = NSHostingController(rootView: SecuritySheet(c: controller, close: { [weak window] in
+            if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
+        }))
+        window.beginSheet(NSWindow(contentViewController: host))
     }
 
     @objc func showDocumentProperties(_ sender: Any?) {
@@ -306,6 +368,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func exportFlattened(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window else { return }
         controller.commitPendingEdits()
         let panel = NSSavePanel()
@@ -322,6 +385,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc func exportWithPassword(_ sender: Any?) {
+        guard mayEdit() else { return }
         guard let window else { return }
         controller.commitPendingEdits()
         let panel = NSSavePanel()

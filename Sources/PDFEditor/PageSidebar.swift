@@ -198,12 +198,14 @@ final class PageSidebarController: NSViewController, NSCollectionViewDataSource,
                         proposedIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                         dropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
         dropOperation.pointee = .before
+        if controller.isRestricted { return [] }
         if draggingInfo.draggingSource as? NSCollectionView === collection { return .move }
         return draggingInfo.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ? .copy : []
     }
 
     func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                         indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
+        guard !controller.isRestricted else { return false }
         if draggingInfo.draggingSource as? NSCollectionView === collection {
             let moving = IndexSet(collection.selectionIndexPaths.map(\.item))
             let src = moving.isEmpty ? IndexSet((draggingInfo.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: pageDragType).flatMap(Int.init) }) : moving

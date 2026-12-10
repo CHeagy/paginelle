@@ -239,3 +239,39 @@ func close(_ a: (Int, Int, Int), _ b: (Int, Int, Int), _ tol: Int = 12) -> Bool 
     #expect(PDFFile.appearanceString(fromName: "ArialMT#2010#20Tf#200#20g") == "/ArialMT 10 Tf 0 g")
     #expect(PDFFile.appearanceString(fromName: "Helvetica") == nil)
 }
+
+// MARK: - Encryption settings
+
+/// A blank page, encrypted by PDFKit with an owner password and these permissions.
+private func encryptedPDF(permissions: UInt, openPassword: String? = nil) -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 200, height: 200)
+    let ctx = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+    ctx.beginPDFPage(nil); ctx.endPDFPage(); ctx.closePDF()
+    var options: [PDFDocumentWriteOption: Any] = [.ownerPasswordOption: "owner", .accessPermissionsOption: permissions]
+    if let openPassword { options[.userPasswordOption] = openPassword }
+    return PDFDocument(data: data as Data)!.dataRepresentation(options: options)!
+}
+
+@Test func readsEncryptionPermissionsWithoutPassword() throws {
+    #expect(EncryptionInfo.of([UInt8](makeScanLikePDF())) == nil)
+
+    let none = try #require(EncryptionInfo.of([UInt8](encryptedPDF(permissions: 0, openPassword: "open"))))
+    #expect(!none.allowsPrinting && !none.allowsChanges && !none.allowsCopying && !none.allowsCommenting)
+    #expect(!none.allowsFormFilling && !none.allowsAccessibility && !none.allowsPageAssembly)
+
+    let all = try #require(EncryptionInfo.of([UInt8](encryptedPDF(permissions: 0xFF))))
+    #expect(all.allowsEverything)
+
+    // PDFKit's bits: low-resolution printing, form filling, accessibility.
+    let some = try #require(EncryptionInfo.of([UInt8](encryptedPDF(permissions: 1 | 1 << 7 | 1 << 5))))
+    #expect(some.allowsPrinting && !some.allowsHighQualityPrinting)
+    #expect(some.allowsFormFilling && !some.allowsCommenting && !some.allowsChanges)
+    #expect(some.allowsAccessibility && !some.allowsCopying && !some.allowsPageAssembly)
+    #expect(!some.allowsEverything)
+
+    // Changes take in comments, forms and pages; copying takes in accessibility.
+    let changes = try #require(EncryptionInfo.of([UInt8](encryptedPDF(permissions: 1 << 2 | 1 << 4))))
+    #expect(changes.allowsChanges && changes.allowsCommenting && changes.allowsFormFilling && changes.allowsPageAssembly)
+    #expect(changes.allowsCopying && changes.allowsAccessibility && !changes.allowsPrinting)
+}

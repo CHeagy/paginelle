@@ -97,6 +97,7 @@ enum MainMenu {
         m.addItem(.separator())
         m.addItem(item("Export Flattened Copy…", #selector(EditorWindowController.exportFlattened(_:))))
         m.addItem(item("Export with Password…", #selector(EditorWindowController.exportWithPassword(_:))))
+        m.addItem(item("Security…", #selector(EditorWindowController.showSecurity(_:))))
         m.addItem(.separator())
         m.addItem(item("Page Setup…", #selector(NSDocument.runPageLayout(_:)), "p", [.command, .shift]))
         m.addItem(item("Print…", #selector(EditorWindowController.printDocument(_:)), "p"))

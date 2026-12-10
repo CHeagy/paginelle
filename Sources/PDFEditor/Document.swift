@@ -5,10 +5,18 @@ import PDFCore
 @objc(PDFEditorDocument)
 final class PDFEditorDocument: NSDocument {
     private(set) var pdf = PDFDocument()
-    /// Password the user typed to open an encrypted file; reused when saving
-    /// so the file stays protected.
+    // Protection. Saving keeps the file's own encryption (PDFKit does that
+    // when given no passwords) until `newSecurity` replaces it.
+
+    /// The file's encryption settings as opened; nil if it wasn't encrypted.
+    private(set) var encryption: EncryptionInfo?
+    /// Whether the file needed a password to open.
+    private(set) var neededOpenPassword = false
+    /// Passwords the user typed, when known: to show in the Security sheet.
     var openPassword: String?
-    var wasEncrypted = false
+    var ownerPassword: String?
+    /// Protection chosen in the Security sheet, written from the next save on.
+    var newSecurity: SecuritySettings?
     weak var editor: EditorController?
     /// Pages whose file asks viewers to tab through fields by rows (R),
     /// columns (C) or document structure (S) rather than in annotation order.
@@ -48,7 +56,11 @@ final class PDFEditorDocument: NSDocument {
         }
         TurnedTextBox.adoptTurnedBoxes(in: doc)
         pdf = doc
-        wasEncrypted = doc.isEncrypted
+        encryption = doc.isEncrypted ? EncryptionInfo.of([UInt8](data)) : nil
+        neededOpenPassword = doc.isLocked
+        openPassword = nil
+        ownerPassword = nil
+        newSecurity = nil
         fileTabSettings = [:]
         customTabOrderPages = []
         if let file = try? PDFFile(bytes: [UInt8](data)) {
@@ -76,21 +88,19 @@ final class PDFEditorDocument: NSDocument {
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType, completionHandler: @escaping (Error?) -> Void) {
         editor?.commitPendingEdits()
-        super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+        let security = newSecurity
+        super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            if error == nil, saveOperation != .autosaveElsewhereOperation { self?.editor?.securitySaved(security) }
+            completionHandler(error)
+        }
     }
 
     override func data(ofType typeName: String) throws -> Data {
-        var options: [AnyHashable: Any] = [:]
-        if wasEncrypted, let pw = openPassword {
-            options[PDFDocumentWriteOption.userPasswordOption] = pw
-            options[PDFDocumentWriteOption.ownerPasswordOption] = pw
-        }
         FieldRotation.prepareForSave(pdf)
-        guard let data = pdf.dataRepresentation(options: options) else {
+        guard let (data, encrypted) = pdf.dataRepresentation(security: newSecurity) else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
                           userInfo: [NSLocalizedDescriptionKey: "The PDF couldn't be written."])
         }
-        let encrypted = options.isEmpty == false
         let fonts = withTextBoxFontsRepaired(data, encrypted: encrypted)
         return clearingTabSettings(in: withTurnedAppearances(fonts, encrypted: encrypted), encrypted: encrypted)
     }

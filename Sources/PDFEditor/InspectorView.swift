@@ -23,8 +23,12 @@ struct InspectorView: View {
                         .id(selectionID(sel))
                 } else {
                     ToolDefaultsInspector(c: c)
-                    PageInspector(c: c)
-                    DocumentInspector(c: c)
+                    Group {
+                        PageInspector(c: c)
+                        DocumentInspector(c: c)
+                    }
+                    .disabled(c.isRestricted)
+                    SecurityInspector(c: c)
                 }
             }
             .padding(14)
@@ -804,7 +808,7 @@ struct DocumentInspector: View {
                     CommitField(placeholder: field.label, value: attribute(field.key)) { setAttribute(field.key, $0) }
                 }
             }
-            Text("\(c.pdf.pageCount) page\(c.pdf.pageCount == 1 ? "" : "s")" + (c.document.wasEncrypted ? " · password protected" : ""))
+            Text("\(c.pdf.pageCount) page\(c.pdf.pageCount == 1 ? "" : "s")")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

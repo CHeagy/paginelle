@@ -43,7 +43,8 @@ swift test
 | **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
 | **Viewing** | Zoom with ⌘ and the scroll wheel (or a two-finger scroll), about the pointer, in any tool; or with ⌘+ / ⌘− and the toolbar. Annotations stay sharp at every zoom. |
-| **Document** | Title, author, subject and keywords. Opens password-protected files and keeps the password when saving. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
+| **Document** | Title, author, subject and keywords. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
+| **Security** | The inspector's Security section (or File → Security…) shows how a PDF is protected and what it allows. Set, change or remove a password to open and an owner password, and limit printing, changes and copying, with the same choices as Acrobat. Saving keeps a file's own passwords and limits until you change them. A PDF that limits changes opens in *Read & Fill Forms*, and asks for its owner password before you edit it. |
 
 Every change can be undone. Documents autosave in place, like Preview.
 
@@ -142,7 +143,12 @@ still follow it.
 - **Scanned pages** are images: there is no text to edit until the page has
   been through OCR.
 - **Encrypted files** open through PDFKit. The engine edits the page after
-  PDFKit has decrypted it.
+  PDFKit has decrypted it, but can't write encrypted files, so the fixes it
+  makes when saving (text-box fonts, turned fields, custom tab order) are
+  skipped for files saved with a password.
+- **Removing protection** rebuilds the file from its pages, form fields,
+  annotations, properties and bookmarks. Anything else at the document level,
+  such as page labels or document JavaScript, isn't carried over.
 
 ## Layout
 
@@ -152,6 +158,7 @@ Sources/PDFCore/      PDF engine: lexer, objects, filters, xref, writer,
 Sources/PDFEditor/    The app (its module keeps its first name): document,
                       window, overlay, tools, inspector, page sidebar, menus
 Tests/PDFCoreTests/   Engine tests, including a round trip through a real-world PDF
+                      and reading encryption settings
 Resources/Info.plist  Bundle info and the PDF document type
 Resources/AppIcon.png The app icon, 1024 x 1024
 docs/                 The wordmark, for light and dark backgrounds

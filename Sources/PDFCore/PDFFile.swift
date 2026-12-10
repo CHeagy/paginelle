@@ -23,7 +23,14 @@ public final class PDFFile {
         try self.init(bytes: [UInt8](data))
     }
 
-    public init(bytes: [UInt8]) throws {
+    public convenience init(bytes: [UInt8]) throws {
+        try self.init(bytes: bytes, allowEncrypted: false)
+    }
+
+    /// `allowEncrypted` opens an encrypted file far enough to read its
+    /// unencrypted parts (the trailer and the encryption dictionary); its
+    /// strings and streams stay encrypted, so nothing else is usable.
+    init(bytes: [UInt8], allowEncrypted: Bool) throws {
         self.bytes = bytes
         do {
             try loadXRefChain()
@@ -33,7 +40,7 @@ public final class PDFFile {
         if trailer["Root"] == nil {
             try reconstruct()
         }
-        if trailer["Encrypt"] != nil {
+        if trailer["Encrypt"] != nil, !allowEncrypted {
             throw PDFError.unsupported("encrypted PDF")
         }
     }
@@ -402,5 +409,46 @@ public final class PDFFile {
             }
         }
         return out
+    }
+}
+
+// MARK: - Encryption settings
+
+/// What an encrypted file's encryption dictionary says, read without the
+/// password (that dictionary is never itself encrypted).
+public struct EncryptionInfo: Equatable, Sendable {
+    /// The /P flags as an unsigned 32-bit value (PDF 32000-1, table 22).
+    public var permissionFlags: UInt32
+
+    public var allowsPrinting: Bool { permissionFlags & (1 << 2) != 0 }
+    /// High-resolution printing (revision 3 and later; earlier files print at any resolution).
+    public var allowsHighQualityPrinting: Bool { allowsPrinting && (revision < 3 || permissionFlags & (1 << 11) != 0) }
+    public var allowsChanges: Bool { permissionFlags & (1 << 3) != 0 }
+    public var allowsCopying: Bool { permissionFlags & (1 << 4) != 0 }
+    public var allowsCommenting: Bool { permissionFlags & (1 << 5) != 0 }
+    public var allowsFormFilling: Bool { allowsCommenting || (revision >= 3 && permissionFlags & (1 << 8) != 0) }
+    public var allowsAccessibility: Bool { allowsCopying || revision < 3 || permissionFlags & (1 << 9) != 0 }
+    public var allowsPageAssembly: Bool { allowsChanges || (revision >= 3 && permissionFlags & (1 << 10) != 0) }
+
+    public var revision: Int
+
+    /// Nothing is limited.
+    public var allowsEverything: Bool {
+        allowsHighQualityPrinting && allowsChanges && allowsCopying && allowsCommenting
+            && allowsFormFilling && allowsAccessibility && allowsPageAssembly
+    }
+
+    public init(permissionFlags: UInt32, revision: Int) {
+        self.permissionFlags = permissionFlags
+        self.revision = revision
+    }
+
+    /// The file's encryption settings, or nil if it isn't encrypted (or can't be read).
+    public static func of(_ bytes: [UInt8]) -> EncryptionInfo? {
+        guard let file = try? PDFFile(bytes: bytes, allowEncrypted: true),
+              let dict = file.resolveDict(file.trailer["Encrypt"]),
+              let p = file.resolve(dict["P"]).intValue else { return nil }
+        return EncryptionInfo(permissionFlags: UInt32(truncatingIfNeeded: p),
+                              revision: file.resolve(dict["R"]).intValue ?? 2)
     }
 }

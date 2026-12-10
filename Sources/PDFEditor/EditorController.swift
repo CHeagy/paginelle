@@ -45,6 +45,7 @@ final class EditorController {
                 onNeedsOwnerPassword?()
                 return
             }
+            if !ribbonTab.tools.contains(tool) { ribbonTab = .tab(for: tool) }
             if oldValue != tool {
                 selectedAnnotation = nil
                 contentSelection = nil
@@ -65,6 +66,17 @@ final class EditorController {
     var areaSelection: AreaSelection? {
         didSet { revision += 1; onOverlayChanged?() }
     }
+    /// The ribbon tab on show.
+    var ribbonTab = RibbonTab.home
+    /// Index into `DisplayModes.all` of the page layout.
+    private(set) var displayModeIndex = 1
+
+    func setDisplayMode(_ index: Int) {
+        guard DisplayModes.all.indices.contains(index) else { return }
+        displayModeIndex = index
+        pdfView?.displayMode = DisplayModes.all[index].mode
+    }
+
     /// Bumped on any change so the inspector re-reads annotation properties.
     var revision = 0
     var currentPageIndex = 0

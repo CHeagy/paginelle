@@ -33,6 +33,13 @@ swift test
 
 ## What you can edit
 
+Commands sit in a ribbon across the top of the window, in six tabs: **Home**
+(tools, clipboard, undo, find and replace), **Annotate** (markup, shapes and
+the colour and line width for new items), **Forms** (fields and tab order),
+**Pages**, **View** and **Protect** (passwords, limits and export). Click the
+current tab, or the chevron at the right, to fold the ribbon away. Every
+command is also in the menu bar.
+
 | Area | What you can do |
 | --- | --- |
 | **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, turn it with its round handle or the Rotation field, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
@@ -42,9 +49,9 @@ swift test
 | **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
 | **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
-| **Viewing** | Zoom with ⌘ and the scroll wheel (or a two-finger scroll), about the pointer, in any tool; or with ⌘+ / ⌘− and the toolbar. Annotations stay sharp at every zoom. |
+| **Viewing** | Zoom with ⌘ and the scroll wheel (or a two-finger scroll), about the pointer, in any tool; or with ⌘+ / ⌘− and the ribbon's View tab. Annotations stay sharp at every zoom. |
 | **Document** | Title, author, subject and keywords. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
-| **Security** | The inspector's Security section (or File → Security…) shows how a PDF is protected and what it allows. Set, change or remove a password to open and an owner password, and limit printing, changes and copying, with the same choices as Acrobat. Saving keeps a file's own passwords and limits until you change them. A PDF that limits changes opens in *Read & Fill Forms*, and asks for its owner password before you edit it. |
+| **Security** | The ribbon's Protect tab, the inspector's Security section, or File → Security…, shows how a PDF is protected and what it allows. Set, change or remove a password to open and an owner password, and limit printing, changes and copying, with the same choices as Acrobat. Saving keeps a file's own passwords and limits until you change them. A PDF that limits changes opens in *Read & Fill Forms*, and asks for its owner password before you edit it. |
 
 Every change can be undone. Documents autosave in place, like Preview.
 
@@ -156,7 +163,7 @@ still follow it.
 Sources/PDFCore/      PDF engine: lexer, objects, filters, xref, writer,
                       content streams, fonts, CMaps, TrueType, editing
 Sources/PDFEditor/    The app (its module keeps its first name): document,
-                      window, overlay, tools, inspector, page sidebar, menus
+                      window, ribbon, overlay, tools, inspector, page sidebar, menus
 Tests/PDFCoreTests/   Engine tests, including a round trip through a real-world PDF
                       and reading encryption settings
 Resources/Info.plist  Bundle info and the PDF document type

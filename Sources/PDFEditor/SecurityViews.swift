@@ -9,7 +9,7 @@ struct SecurityInspector: View {
         let _ = c.revision
         let s = c.effectiveSecurity
         Section(title: "Security") {
-            Text(summary(s)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(Self.summary(s)).font(.callout).fixedSize(horizontal: false, vertical: true)
             if let p = s.permissions {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(p.summary, id: \.0) { item in
@@ -39,7 +39,7 @@ struct SecurityInspector: View {
         }
     }
 
-    private func summary(_ s: (protected: Bool, needsOpenPassword: Bool, permissions: Permissions?)) -> String {
+    static func summary(_ s: (protected: Bool, needsOpenPassword: Bool, permissions: Permissions?)) -> String {
         switch (s.needsOpenPassword, s.permissions != nil) {
         case (false, false): return s.protected ? "Encrypted, but anyone can open and change it." : "Not protected."
         case (true, false): return "Needs a password to open."

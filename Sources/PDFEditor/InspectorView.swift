@@ -745,22 +745,9 @@ struct ToolDefaultsInspector: View {
                 Text("Select text, click links and fill in form fields. Choose another tool to edit.").font(.caption).foregroundStyle(.secondary)
             }
         default:
-            Section(title: "New Items") {
-                Row(label: "Stroke") { ColorPicker("", selection: Binding(get: { Color(nsColor: c.strokeColor) }, set: { c.strokeColor = NSColor($0) })).labelsHidden() }
-                Row(label: "Fill") {
-                    Toggle("", isOn: Binding(get: { c.fillColor != nil }, set: { c.fillColor = $0 ? .white : nil })).labelsHidden()
-                    if c.fillColor != nil {
-                        ColorPicker("", selection: Binding(get: { Color(nsColor: c.fillColor ?? .white) }, set: { c.fillColor = NSColor($0) })).labelsHidden()
-                    }
-                }
-                Row(label: "Line width") {
-                    TextField("", value: Binding(get: { Double(c.lineWidth) }, set: { c.lineWidth = CGFloat($0) }), format: .number).textFieldStyle(.roundedBorder).frame(width: 60)
-                }
-                Row(label: "Highlight") { ColorPicker("", selection: Binding(get: { Color(nsColor: c.highlightColor) }, set: { c.highlightColor = NSColor($0) })).labelsHidden() }
-                Row(label: "Text size") {
-                    TextField("", value: Binding(get: { Double(c.textBoxFontSize) }, set: { c.textBoxFontSize = CGFloat($0) }), format: .number).textFieldStyle(.roundedBorder).frame(width: 60)
-                }
-            }
+            // Colour, line width and text size for new items are in the
+            // ribbon's Annotate tab.
+            EmptyView()
         }
     }
 }

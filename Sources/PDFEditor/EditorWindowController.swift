@@ -27,24 +27,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         super.init(window: window)
         window.delegate = self
 
-        // Centre: tool strip above the PDF.
         let center = NSViewController()
-        let container = NSView()
-        let strip = NSHostingView(rootView: ToolStrip(c: controller))
-        strip.translatesAutoresizingMaskIntoConstraints = false
-        pdfView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(strip)
-        container.addSubview(pdfView)
-        NSLayoutConstraint.activate([
-            strip.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
-            strip.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            strip.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            pdfView.topAnchor.constraint(equalTo: strip.bottomAnchor),
-            pdfView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            pdfView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            pdfView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
-        center.view = container
+        center.view = pdfView
 
         let inspector = NSHostingController(rootView: InspectorView(c: controller))
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
@@ -59,7 +43,27 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         split.addSplitViewItem(centerItem)
         split.addSplitViewItem(inspectorItem)
         split.splitView.autosaveName = "PDFEditorSplit"
-        window.contentViewController = split
+
+        // The ribbon spans the window below the title bar, over the three panes.
+        let root = NSViewController()
+        let container = NSView()
+        let ribbon = NSHostingView(rootView: Ribbon(c: controller))
+        root.addChild(split)
+        for v in [ribbon, split.view] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            ribbon.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
+            ribbon.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            ribbon.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            split.view.topAnchor.constraint(equalTo: ribbon.bottomAnchor),
+            split.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            split.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            split.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        root.view = container
+        window.contentViewController = root
         window.setContentSize(NSSize(width: 1280, height: 860))
 
         let toolbar = NSToolbar(identifier: "PDFEditorToolbar")
@@ -156,47 +160,35 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: Toolbar
 
-    private let zoomID = NSToolbarItem.Identifier("zoom")
-    private let pageID = NSToolbarItem.Identifier("pageNumber")
-    private let editTextID = NSToolbarItem.Identifier("editText")
-
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, zoomID, .flexibleSpace, editTextID, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector]
+        [.flexibleSpace, pagesID, inspectorID]
+    }
+
+    private let pagesID = NSToolbarItem.Identifier("pages")
+    private let inspectorID = NSToolbarItem.Identifier("inspector")
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.isBordered = true
+        item.target = self
+        if id == pagesID {
+            item.label = "Pages"
+            item.toolTip = "Show or hide the pages"
+            item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Pages")
+            item.action = #selector(toggleSidebar(_:))
+        } else if id == inspectorID {
+            item.label = "Inspector"
+            item.toolTip = "Show or hide the inspector"
+            item.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: "Inspector")
+            item.action = #selector(toggleInspector(_:))
+        } else {
+            return nil
+        }
+        return item
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar) + [.space]
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch id {
-        case zoomID:
-            let group = NSToolbarItemGroup(itemIdentifier: id, images: [
-                NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: "Zoom Out")!,
-                NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: "Zoom In")!,
-            ], selectionMode: .momentary, labels: ["Zoom Out", "Zoom In"], target: self, action: #selector(zoomSegment(_:)))
-            group.label = "Zoom"
-            return group
-        case editTextID:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Edit Text"
-            item.toolTip = "Edit the page's text and images"
-            item.image = NSImage(systemSymbolName: "character.cursor.ibeam", accessibilityDescription: "Edit Text")
-            item.isBordered = true
-            item.target = self
-            item.action = #selector(toggleEditContent(_:))
-            return item
-        default:
-            return nil
-        }
-    }
-
-    @objc private func zoomSegment(_ sender: NSToolbarItemGroup) {
-        if sender.selectedIndex == 0 { pdfView.zoomOut(nil) } else { pdfView.zoomIn(nil) }
-    }
-
-    @objc func toggleEditContent(_ sender: Any?) {
-        controller.tool = controller.tool == .editContent ? .select : .editContent
     }
 
     // MARK: Targets
@@ -218,7 +210,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     @objc func zoomIn(_ sender: Any?) { pdfView.zoomIn(sender) }
     @objc func zoomOut(_ sender: Any?) { pdfView.zoomOut(sender) }
     @objc func setDisplayMode(_ sender: NSMenuItem) {
-        pdfView.displayMode = [PDFDisplayMode.singlePage, .singlePageContinuous, .twoUp, .twoUpContinuous][sender.tag]
+        controller.setDisplayMode(sender.tag)
     }
     @objc func chooseTool(_ sender: NSMenuItem) {
         if let t = Tool(rawValue: sender.tag) { controller.tool = t }

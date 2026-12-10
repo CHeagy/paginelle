@@ -188,7 +188,7 @@ struct AnnotationInspector: View {
                         Image(systemName: "text.alignright").tag(NSTextAlignment.right)
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 120)
                 }
-                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
+                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, min($0, Double(min(a.bounds.width, a.bounds.height)) / 2))), actionName: "Border") } }
                 RotationRow(angle: Double(TurnGeometry.normalised(a.turn))) { d in c.turnTextBox(a, to: a.turn + CGFloat(d)) }
             case "Square", "Circle":
                 Row(label: "Stroke") { ColorPicker("", selection: c.colorBinding(a, \.color, "Stroke Colour")).labelsHidden() }
@@ -392,7 +392,7 @@ struct WidgetInspector: View {
             Section(title: "Appearance") {
                 Row(label: "Background") { ColorPicker("", selection: c.optionalColorBinding(a, \.backgroundColor, "Background")).labelsHidden() }
                 Row(label: "Border") { ColorPicker("", selection: c.colorBinding(a, \.color, "Border Colour")).labelsHidden() }
-                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
+                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, min($0, Double(min(a.bounds.width, a.bounds.height)) / 2))), actionName: "Border") } }
                 if a.widgetFieldType != .button || a.widgetControlType == .pushButtonControl {
                     Row(label: "Text colour") { ColorPicker("", selection: c.optionalColorBinding(a, \.fontColor, "Text Colour")).labelsHidden() }
                     Row(label: "Font size") {

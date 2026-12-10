@@ -102,7 +102,15 @@ final class PDFEditorDocument: NSDocument {
                           userInfo: [NSLocalizedDescriptionKey: "The PDF couldn't be written."])
         }
         let fonts = withTextBoxFontsRepaired(data, encrypted: encrypted)
-        return clearingTabSettings(in: withTurnedAppearances(fonts, encrypted: encrypted), encrypted: encrypted)
+        let saved = clearingTabSettings(in: withTurnedAppearances(fonts, encrypted: encrypted), encrypted: encrypted)
+        return withStreamLengthsRepaired(saved, encrypted: encrypted)
+    }
+
+    /// Fills in stream lengths PDFKit left out (see `repairingStreamLengths`).
+    private func withStreamLengthsRepaired(_ data: Data, encrypted: Bool) -> Data {
+        guard !encrypted, let file = try? PDFFile(bytes: [UInt8](data)),
+              let out = file.repairingStreamLengths() else { return data }
+        return out
     }
 
     /// PDFKit writes the font setting of text boxes added to an opened file

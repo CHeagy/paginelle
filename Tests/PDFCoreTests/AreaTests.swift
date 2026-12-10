@@ -275,3 +275,31 @@ private func encryptedPDF(permissions: UInt, openPassword: String? = nil) -> Dat
     #expect(changes.allowsChanges && changes.allowsCommenting && changes.allowsFormFilling && changes.allowsPageAssembly)
     #expect(changes.allowsCopying && changes.allowsAccessibility && !changes.allowsPrinting)
 }
+
+/// PDFKit leaves /Length out of font files it embeds when it redraws a text
+/// box read from a file; saving fills them back in.
+@Test func repairsMissingStreamLengths() throws {
+    let doc = PDFDocument()
+    doc.insert(PDFPage(), at: 0)
+    let box = PDFAnnotation(bounds: CGRect(x: 100, y: 500, width: 200, height: 120), forType: .freeText, withProperties: nil)
+    box.contents = "First\nSecond"
+    box.font = NSFont(name: "Helvetica", size: 15)
+    box.color = .lightGray
+    doc.page(at: 0)!.addAnnotation(box)
+    let first = try #require(doc.dataRepresentation())
+    let reopened = try #require(PDFDocument(data: first))
+    let a = try #require(reopened.page(at: 0)?.annotations.first)
+    a.removeValue(forAnnotationKey: PDFAnnotationKey(rawValue: "/AP"))
+    a.alignment = .center
+    a.contents = "First\nSecond\nThird"
+    let written = try #require(reopened.dataRepresentation())
+
+    let file = try PDFFile(data: written)
+    let repaired = try #require(file.repairingStreamLengths(), "PDFKit wrote every length; nothing to test")
+    // Reading the repaired file finds nothing left to repair, and it still
+    // reads as the same document.
+    #expect(try PDFFile(data: repaired).repairingStreamLengths() == nil)
+    let check = try #require(PDFDocument(data: repaired))
+    #expect(check.page(at: 0)?.annotations.first?.contents == "First\nSecond\nThird")
+    #expect(check.page(at: 0)?.annotations.first?.alignment == .center)
+}

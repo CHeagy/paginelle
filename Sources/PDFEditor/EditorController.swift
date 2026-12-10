@@ -215,6 +215,7 @@ final class EditorController {
     /// a moment (typing, dragging a slider) undo as one step.
     func set<T>(_ annotation: PDFAnnotation, _ keyPath: ReferenceWritableKeyPath<PDFAnnotation, T>, _ value: T, actionName: String) {
         let old = annotation[keyPath: keyPath]
+        annotation.discardStoredAppearance()
         annotation[keyPath: keyPath] = value
         let key = "\(ObjectIdentifier(annotation))-\(keyPath.hashValue)"
         let now = Date()
@@ -233,6 +234,7 @@ final class EditorController {
 
     func setBounds(_ annotation: PDFAnnotation, from old: CGRect, to new: CGRect, actionName: String) {
         guard old != new else { return }
+        if old.size != new.size { annotation.discardStoredAppearance() }
         annotation.bounds = new
         undoManager?.registerUndo(withTarget: self) { $0.setBounds(annotation, from: new, to: old, actionName: actionName) }
         undoManager?.setActionName(actionName)
@@ -606,5 +608,29 @@ extension PDFAnnotation {
         bounds = r
         startPoint = CGPoint(x: a.x - r.minX, y: a.y - r.minY)
         endPoint = CGPoint(x: b.x - r.minX, y: b.y - r.minY)
+    }
+}
+
+extension PDFAnnotation {
+    /// Drops the drawing a PDF file stored for this annotation, so PDFKit
+    /// draws it from its properties again.
+    ///
+    /// PDFKit draws an annotation read from a file from that stored drawing,
+    /// and many changes (a text box's alignment, font, text colour, border or
+    /// size; a shape's border; a field's background) leave it in place, so
+    /// they don't show and saving writes the old drawing back. Saving writes
+    /// a fresh one. Checkboxes and radio buttons keep theirs: it holds their
+    /// on and off looks.
+    func discardStoredAppearance() {
+        guard !(self is TurnedTextBox) else { return }
+        switch type ?? "" {
+        case "FreeText", "Square", "Circle", "Line", "Ink":
+            break
+        case "Widget":
+            guard widgetFieldType == .text || widgetFieldType == .choice else { return }
+        default:
+            return
+        }
+        removeValue(forAnnotationKey: PDFAnnotationKey(rawValue: "/AP"))
     }
 }

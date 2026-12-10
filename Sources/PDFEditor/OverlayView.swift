@@ -397,6 +397,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             let r = h.resize(startBounds, to: pdfView.pagePoint(p, on: page))
             drag = .resizeAnnotation(a, h, startBounds: startBounds, current: r)
             if !a.isInk {
+                a.discardStoredAppearance()
                 a.bounds = r
                 pdfView.annotationsChanged(on: page)
             }
@@ -1630,6 +1631,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
 extension EditorController {
     func setLineGeometry(_ a: PDFAnnotation, from old: (CGRect, CGPoint, CGPoint), to new: (CGRect, CGPoint, CGPoint)) {
+        a.discardStoredAppearance()
         a.bounds = new.0; a.startPoint = new.1; a.endPoint = new.2
         undoManager?.registerUndo(withTarget: self) { $0.setLineGeometry(a, from: new, to: old) }
         undoManager?.setActionName("Move Line End")

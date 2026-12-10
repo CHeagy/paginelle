@@ -18,6 +18,8 @@ public final class PDFFile {
     private var cache: [Int: PDFObject] = [:]
     private var objectStreamCache: [Int: [Int: PDFObject]] = [:]
     private var resolving: Set<Int> = []
+    /// Objects whose stream /Length was missing or wrong when read.
+    private var badStreamLengths: Set<Int> = []
 
     public convenience init(data: Data) throws {
         try self.init(bytes: [UInt8](data))
@@ -267,10 +269,26 @@ public final class PDFFile {
             var end = start + length
             if length < 0 || end > bytes.count || !endstreamFollows(end) {
                 end = findEndstream(from: start) ?? bytes.count
+                badStreamLengths.insert(num)
             }
             obj = .stream(PDFStream(dict: dict, data: Data(bytes[start..<min(end, bytes.count)])))
         }
         return (ObjRef(num, gen), obj)
+    }
+
+    /// The file with every stream whose /Length is missing or wrong written
+    /// again with the right one, or nil if there are none. PDFKit leaves out
+    /// /Length on font files it embeds when it redraws an annotation from an
+    /// opened file; Apple's own reader copes, but stricter ones may not.
+    public func repairingStreamLengths() -> Data? {
+        let update = IncrementalUpdate(file: self)
+        for (num, entry) in xref.sorted(by: { $0.key < $1.key }) {
+            guard case .offset(let off, let gen) = entry, off >= 0, off < bytes.count,
+                  let (_, obj) = try? parseIndirectObject(at: off),
+                  badStreamLengths.contains(num), case .stream = obj else { continue }
+            update.set(ObjRef(num, gen), obj)
+        }
+        return update.hasChanges ? update.serialize() : nil
     }
 
     private func endstreamFollows(_ p: Int) -> Bool {

@@ -103,9 +103,19 @@ private final class InlineEditor {
         if case .newText(let p) = kind { return p }
         return .zero
     }
-    let pageRect: CGRect
-    let pageFontSize: CGFloat
-    let baseFont: NSFont
+    /// The box being edited, in page space. A text box grows downward as
+    /// lines are added.
+    var pageRect: CGRect
+    var pageFontSize: CGFloat
+    var baseFont: NSFont
+    /// Whether Return starts a new line rather than finishing.
+    var takesLineBreaks: Bool {
+        switch kind {
+        case .freeText: return true
+        case .field(let a): return a.isMultiline
+        default: return false
+        }
+    }
     init(kind: Kind, page: PDFPage, field: NSTextField, pageRect: CGRect, pageFontSize: CGFloat, baseFont: NSFont) {
         self.kind = kind; self.page = page; self.field = field; self.pageRect = pageRect
         self.pageFontSize = pageFontSize; self.baseFont = baseFont
@@ -932,7 +942,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             field.cell?.wraps = true
             field.cell?.isScrollable = false
             field.usesSingleLineMode = false
-            field.backgroundColor = NSColor.white.withAlphaComponent(0.95)
+            field.alignment = a.alignment
+            field.backgroundColor = Self.editingBackground(for: a)
             pageRect = a.bounds
         case .field(let a):
             field.stringValue = a.widgetStringValue ?? ""
@@ -987,8 +998,13 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         default: break
         }
         if case .freeText = ed.kind, turned == nil {
+            // Grow the box to fit the text, keeping its top edge.
+            let needed = fittedHeight(ed)
+            if needed > ed.pageRect.height + 0.5 {
+                ed.pageRect = CGRect(x: ed.pageRect.minX, y: ed.pageRect.maxY - needed, width: ed.pageRect.width, height: needed)
+            }
             ed.field.frameCenterRotation = 0
-            ed.field.frame = r
+            ed.field.frame = pdfView.overlayRect(ed.pageRect, on: ed.page)
             return
         }
         if let (box, turn) = turned {
@@ -1038,14 +1054,102 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         ed.field.frameCenterRotation = CGFloat(angle)
     }
 
-    func controlTextDidChange(_ obj: Notification) { layoutInlineEditor() }
+    func controlTextDidChange(_ obj: Notification) {
+        layoutInlineEditor()
+        // A new line starts with the editor's defaults; keep every line in
+        // the box's alignment.
+        guard let ed = inline, let editor = ed.field.currentEditor() as? NSTextView, let storage = editor.textStorage else { return }
+        let alignment: NSTextAlignment
+        switch ed.kind {
+        case .freeText(let a), .field(let a): alignment = a.alignment
+        default: return
+        }
+        var mixed = false
+        storage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: storage.length)) { v, _, stop in
+            if (v as? NSParagraphStyle)?.alignment ?? .natural != alignment { mixed = true; stop.pointee = true }
+        }
+        guard mixed else { return }
+        let para = NSMutableParagraphStyle()
+        para.alignment = alignment
+        storage.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: storage.length))
+        editor.defaultParagraphStyle = para
+        editor.typingAttributes[.paragraphStyle] = para
+    }
 
-    func controlTextDidEndEditing(_ obj: Notification) {
-        if let ed = inline, (obj.object as? NSTextField) === ed.field { commitInlineEditor() }
+    /// The height, in page space, a text box needs for the text being typed.
+    private func fittedHeight(_ ed: InlineEditor) -> CGFloat {
+        let font = NSFont(descriptor: ed.baseFont.fontDescriptor, size: ed.pageFontSize) ?? ed.baseFont
+        var text = ed.field.stringValue
+        // An empty last line still takes room.
+        if text.isEmpty || text.hasSuffix("\n") { text += " " }
+        let r = (text as NSString).boundingRect(
+            with: CGSize(width: max(10, ed.pageRect.width - 6), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font])
+        return ceil(r.height) + 6
+    }
+
+    /// What a text box being edited sits on: its own background, or white
+    /// when it has none, so the text drawn underneath doesn't show through.
+    static func editingBackground(for a: PDFAnnotation) -> NSColor {
+        guard a.hasBackground, let c = a.color.usingColorSpace(.sRGB), c.alphaComponent > 0.05 else {
+            return NSColor.white.withAlphaComponent(0.95)
+        }
+        return NSColor.white.blended(withFraction: c.alphaComponent, of: c.withAlphaComponent(1)) ?? .white
+    }
+
+    /// Brings the editor on the page in line with the annotation it edits,
+    /// after a change in the inspector (alignment, colour, font, size).
+    func syncInlineEditor() {
+        guard let ed = inline else { return }
+        let a: PDFAnnotation
+        switch ed.kind {
+        case .freeText(let x): a = x
+        case .field(let x): a = x
+        default: return
+        }
+        if let f = a.font, f.pointSize > 0 {
+            ed.baseFont = f
+            ed.pageFontSize = f.pointSize
+        }
+        if case .freeText = ed.kind, ed.field.frameCenterRotation == 0 {
+            ed.pageRect = CGRect(x: a.bounds.minX, y: ed.pageRect.maxY - ed.pageRect.height, width: a.bounds.width, height: ed.pageRect.height)
+        }
+        layoutInlineEditor()
+        let colour = a.fontColor ?? .black
+        // Setting a field's alignment or colours while it's being edited
+        // ends the editing, so restyle the open editor's text instead.
+        guard let editor = ed.field.currentEditor() as? NSTextView, let storage = editor.textStorage else {
+            ed.field.alignment = a.alignment
+            ed.field.textColor = colour
+            if case .freeText = ed.kind { ed.field.backgroundColor = Self.editingBackground(for: a) }
+            return
+        }
+        let para = NSMutableParagraphStyle()
+        para.alignment = a.alignment
+        var attrs: [NSAttributedString.Key: Any] = [.paragraphStyle: para, .foregroundColor: colour]
+        if let font = ed.field.font { attrs[.font] = font }
+        storage.addAttributes(attrs, range: NSRange(location: 0, length: storage.length))
+        editor.defaultParagraphStyle = para
+        editor.typingAttributes.merge(attrs) { $1 }
+        if case .freeText = ed.kind, editor.drawsBackground { editor.backgroundColor = Self.editingBackground(for: a) }
+        editor.needsDisplay = true
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) {
+            // In a text box or multi-line field Return starts a new line, and
+            // ⌘Return finishes.
+            let command = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+            if let ed = inline, ed.takesLineBreaks, !command {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+                return true
+            }
+            commitInlineEditor()
+            return true
+        }
+        if sel == Selector(("noop:")), let e = NSApp.currentEvent, e.type == .keyDown,
+           e.keyCode == 36 || e.keyCode == 76, e.modifierFlags.contains(.command) {
             commitInlineEditor()
             return true
         }
@@ -1079,6 +1183,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 controller.breakCoalescing()
                 controller.set(a, \.contents, text, actionName: "Edit Text Box")
                 controller.breakCoalescing()
+            }
+            // The box grew to fit the lines typed.
+            if a.turn == 0, ed.pageRect.height > a.bounds.height + 0.5 {
+                controller.setBounds(a, from: a.bounds, to: ed.pageRect, actionName: "Edit Text Box")
             }
         case .field(let a):
             var value = text

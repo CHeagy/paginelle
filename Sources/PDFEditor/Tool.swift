@@ -3,7 +3,7 @@ import Foundation
 enum Tool: Int, CaseIterable, Identifiable {
     case browse, select, editContent, selectArea
     case textBox, note, highlight, underline, strikeout, ink, rectangle, oval, line, arrow, link
-    case textField, checkbox, radio, dropdown, listBox, button
+    case textField, textArea, checkbox, radio, dropdown, listBox, button
     case tabOrder
 
     var id: Int { rawValue }
@@ -26,6 +26,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .arrow: return "Arrow"
         case .link: return "Link"
         case .textField: return "Text Field"
+        case .textArea: return "Text Area"
         case .checkbox: return "Checkbox"
         case .radio: return "Radio Button"
         case .dropdown: return "Dropdown"
@@ -53,6 +54,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .arrow: return "arrow.up.right"
         case .link: return "link"
         case .textField: return "character.textbox"
+        case .textArea: return "text.justify.left"
         case .checkbox: return "checkmark.square"
         case .radio: return "circle.inset.filled"
         case .dropdown: return "chevron.up.chevron.down"
@@ -66,7 +68,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .browse, .select, .editContent, .selectArea: return .mode
-        case .textField, .checkbox, .radio, .dropdown, .listBox, .button, .tabOrder: return .form
+        case .textField, .textArea, .checkbox, .radio, .dropdown, .listBox, .button, .tabOrder: return .form
         default: return .markup
         }
     }
@@ -76,7 +78,7 @@ enum Tool: Int, CaseIterable, Identifiable {
     /// Tools that create something by dragging out a rectangle (or clicking for a default size).
     var createsBox: Bool {
         switch self {
-        case .textBox, .rectangle, .oval, .link, .textField, .checkbox, .radio, .dropdown, .listBox, .button: return true
+        case .textBox, .rectangle, .oval, .link, .textField, .textArea, .checkbox, .radio, .dropdown, .listBox, .button: return true
         default: return false
         }
     }
@@ -87,6 +89,7 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .rectangle, .oval: return CGSize(width: 120, height: 80)
         case .link: return CGSize(width: 120, height: 20)
         case .textField: return CGSize(width: 180, height: 22)
+        case .textArea: return CGSize(width: 240, height: 72)
         case .checkbox, .radio: return CGSize(width: 16, height: 16)
         case .dropdown: return CGSize(width: 160, height: 22)
         case .listBox: return CGSize(width: 160, height: 80)
@@ -105,6 +108,8 @@ enum Tool: Int, CaseIterable, Identifiable {
         case .ink: return "Drag to draw freehand."
         case .note: return "Click to add a note."
         case .line, .arrow: return "Drag to draw."
+        case .textBox: return "Click to place, or drag to set the size. Return starts a new line; ⌘Return or a click elsewhere finishes."
+        case .textArea: return "A text field for several lines. Click to place, or drag to set the size."
         case .tabOrder: return "Click form fields in the order Tab should visit them."
         default: return "Click to place, or drag to set the size."
         }

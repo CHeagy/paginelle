@@ -530,7 +530,7 @@ extension PDFAnnotation {
     var kind: String {
         if type == "Widget" {
             switch widgetFieldType {
-            case .text: return "Text Field"
+            case .text: return isMultiline ? "Text Area" : "Text Field"
             case .choice: return isListChoice ? "List Box" : "Dropdown"
             case .signature: return "Signature Field"
             case .button:

@@ -148,7 +148,7 @@ struct Ribbon: View {
 
     @ViewBuilder private var formsBand: some View {
         RibbonGroup("Fill In") { tools([.browse]) }
-        RibbonGroup("Fields") { tools([.textField, .checkbox, .radio, .dropdown, .listBox, .button]) }
+        RibbonGroup("Fields") { tools([.textField, .textArea, .checkbox, .radio, .dropdown, .listBox, .button]) }
         RibbonGroup("Order", last: true) { tools([.tabOrder]) }
     }
 

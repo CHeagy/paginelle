@@ -137,6 +137,17 @@ enum MainMenu {
         m.addItem(item("Two Pages", #selector(EditorWindowController.setDisplayMode(_:)), tag: 2))
         m.addItem(item("Two Pages Continuous", #selector(EditorWindowController.setDisplayMode(_:)), tag: 3))
         m.addItem(.separator())
+        let units = NSMenu(title: "Units")
+        for u in LengthUnit.allCases {
+            let i = NSMenuItem(title: u.name, action: #selector(UnitsMenu.choose(_:)), keyEquivalent: "")
+            i.target = UnitsMenu.shared
+            i.representedObject = u.rawValue
+            units.addItem(i)
+        }
+        let unitsItem = NSMenuItem(title: "Units", action: nil, keyEquivalent: "")
+        unitsItem.submenu = units
+        m.addItem(unitsItem)
+        m.addItem(.separator())
         let fs = item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         m.addItem(fs)
         return m

@@ -102,7 +102,7 @@ struct RotationRow: View {
                 if d <= -180 { d += 360 }
                 if abs(d) > 0.001 { turn(d) }
             }
-            Text("°").foregroundStyle(.secondary)
+            UnitLabel("°")
             Button { turn(90) } label: { Image(systemName: "rotate.left") }.help("Rotate 90° anticlockwise")
             Button { turn(-90) } label: { Image(systemName: "rotate.right") }.help("Rotate 90° clockwise")
         }
@@ -174,11 +174,12 @@ struct AnnotationInspector: View {
                             c.set(a, \.font, NSFont(name: fam, size: size) ?? NSFontManager.shared.font(withFamily: fam, traits: [], weight: 5, size: size), actionName: "Font")
                         }))
                 }
-                Row(label: "Size") {
+                Row(label: "Font size") {
                     NumberField(value: Double(a.font?.pointSize ?? 12), format: "%.0f") { v in
                         let f = a.font ?? .systemFont(ofSize: 12)
                         c.set(a, \.font, NSFont(descriptor: f.fontDescriptor, size: CGFloat(max(4, v))), actionName: "Font Size")
                     }
+                    UnitLabel("pt")
                 }
                 Row(label: "Alignment") {
                     Picker("", selection: c.binding(a, \.alignment, "Alignment")) {
@@ -187,7 +188,7 @@ struct AnnotationInspector: View {
                         Image(systemName: "text.alignright").tag(NSTextAlignment.right)
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 120)
                 }
-                Row(label: "Border") { NumberField(value: Double(a.borderWidth), format: "%.1f") { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
+                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
                 RotationRow(angle: Double(TurnGeometry.normalised(a.turn))) { d in c.turnTextBox(a, to: a.turn + CGFloat(d)) }
             case "Square", "Circle":
                 Row(label: "Stroke") { ColorPicker("", selection: c.colorBinding(a, \.color, "Stroke Colour")).labelsHidden() }
@@ -225,7 +226,7 @@ struct AnnotationInspector: View {
 
     private var lineWidthRow: some View {
         Row(label: "Line width") {
-            NumberField(value: Double(a.borderWidth), format: "%.1f") { c.set(a, \.borderWidth, CGFloat(max(0.1, $0)), actionName: "Line Width") }
+            LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0.1, $0)), actionName: "Line Width") }
         }
     }
 
@@ -305,9 +306,9 @@ struct AnnotationInspector: View {
         return Section(title: "Position") {
             HStack {
                 Text("X").foregroundStyle(.secondary)
-                NumberField(value: Double(b.minX)) { v in place(CGRect(x: v, y: b.minY, width: b.width, height: b.height), "Move") }
+                LengthField(points: Double(b.minX), width: 56) { v in place(CGRect(x: v, y: b.minY, width: b.width, height: b.height), "Move") }
                 Text("Y").foregroundStyle(.secondary)
-                NumberField(value: Double(b.minY)) { v in place(CGRect(x: b.minX, y: v, width: b.width, height: b.height), "Move") }
+                LengthField(points: Double(b.minY), width: 56) { v in place(CGRect(x: b.minX, y: v, width: b.width, height: b.height), "Move") }
             }
             if let t = a as? TurnedTextBox, t.turn != 0 {
                 let box = t.unturnedBox
@@ -316,18 +317,18 @@ struct AnnotationInspector: View {
                 }
                 HStack {
                     Text("W").foregroundStyle(.secondary)
-                    NumberField(value: Double(box.width)) { v in resize(max(8, CGFloat(v)), box.height) }
+                    LengthField(points: Double(box.width), width: 56) { v in resize(max(8, CGFloat(v)), box.height) }
                     Text("H").foregroundStyle(.secondary)
-                    NumberField(value: Double(box.height)) { v in resize(box.width, max(8, CGFloat(v))) }
+                    LengthField(points: Double(box.height), width: 56) { v in resize(box.width, max(8, CGFloat(v))) }
                 }
                 Text("Width and height of the box before rotation; X and Y are the corner of the area it covers.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if !a.isLine && !a.isTextMarkup && !a.isInk {
                 HStack {
                     Text("W").foregroundStyle(.secondary)
-                    NumberField(value: Double(b.width)) { v in place(CGRect(x: b.minX, y: b.minY, width: max(2, v), height: b.height), "Resize") }
+                    LengthField(points: Double(b.width), width: 56) { v in place(CGRect(x: b.minX, y: b.minY, width: max(2, v), height: b.height), "Resize") }
                     Text("H").foregroundStyle(.secondary)
-                    NumberField(value: Double(b.height)) { v in place(CGRect(x: b.minX, y: b.minY, width: b.width, height: max(2, v)), "Resize") }
+                    LengthField(points: Double(b.height), width: 56) { v in place(CGRect(x: b.minX, y: b.minY, width: b.width, height: max(2, v)), "Resize") }
                 }
             }
         }
@@ -391,7 +392,7 @@ struct WidgetInspector: View {
             Section(title: "Appearance") {
                 Row(label: "Background") { ColorPicker("", selection: c.optionalColorBinding(a, \.backgroundColor, "Background")).labelsHidden() }
                 Row(label: "Border") { ColorPicker("", selection: c.colorBinding(a, \.color, "Border Colour")).labelsHidden() }
-                Row(label: "Border width") { NumberField(value: Double(a.borderWidth), format: "%.1f") { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
+                Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, $0)), actionName: "Border") } }
                 if a.widgetFieldType != .button || a.widgetControlType == .pushButtonControl {
                     Row(label: "Text colour") { ColorPicker("", selection: c.optionalColorBinding(a, \.fontColor, "Text Colour")).labelsHidden() }
                     Row(label: "Font size") {
@@ -399,6 +400,7 @@ struct WidgetInspector: View {
                             let f = a.font ?? NSFont(name: "Helvetica", size: 12)!
                             c.set(a, \.font, NSFont(descriptor: f.fontDescriptor, size: CGFloat(max(4, v))), actionName: "Font Size")
                         }
+                        UnitLabel("pt")
                     }
                 }
             }
@@ -408,8 +410,13 @@ struct WidgetInspector: View {
     @ViewBuilder private var typeSpecific: some View {
         switch a.widgetFieldType {
         case .text:
-            Section(title: "Text Field") {
-                Row(label: "Value") { CommitField(placeholder: "Default text", value: a.widgetStringValue ?? "") { c.set(a, \.widgetStringValue, $0, actionName: "Value") } }
+            Section(title: a.isMultiline ? "Text Area" : "Text Field") {
+                if a.isMultiline {
+                    Text("Value").foregroundStyle(.secondary)
+                    TextEditorField(value: a.widgetStringValue ?? "") { c.set(a, \.widgetStringValue, $0, actionName: "Value") }
+                } else {
+                    Row(label: "Value") { CommitField(placeholder: "Default text", value: a.widgetStringValue ?? "") { c.set(a, \.widgetStringValue, $0, actionName: "Value") } }
+                }
                 Row(label: "Max length") {
                     NumberField(value: Double(a.maximumLength), format: "%.0f") { c.set(a, \.maximumLength, max(0, Int($0)), actionName: "Max Length") }
                 }
@@ -598,20 +605,20 @@ struct ImageInspector: View {
             Section(title: "Position and Size") {
                 HStack {
                     Text("X").foregroundStyle(.secondary)
-                    NumberField(value: b.minX) { place(CGRect(x: $0, y: b.minY, width: b.width, height: b.height)) }
+                    LengthField(points: b.minX, width: 56) { place(CGRect(x: $0, y: b.minY, width: b.width, height: b.height)) }
                     Text("Y").foregroundStyle(.secondary)
-                    NumberField(value: b.minY) { place(CGRect(x: b.minX, y: $0, width: b.width, height: b.height)) }
+                    LengthField(points: b.minY, width: 56) { place(CGRect(x: b.minX, y: $0, width: b.width, height: b.height)) }
                 }
                 HStack {
                     Text("W").foregroundStyle(.secondary)
                     // A turned image keeps its proportions; stretching the
                     // box around it would skew it.
-                    NumberField(value: b.width) { v in
+                    LengthField(points: b.width, width: 56) { v in
                         let w = max(1, v)
                         place(CGRect(x: b.minX, y: b.minY, width: w, height: turned ? b.height * w / b.width : b.height))
                     }
                     Text("H").foregroundStyle(.secondary)
-                    NumberField(value: b.height) { v in
+                    LengthField(points: b.height, width: 56) { v in
                         let h = max(1, v)
                         place(CGRect(x: b.minX, y: b.minY, width: turned ? b.width * h / b.height : b.width, height: h))
                     }
@@ -734,6 +741,7 @@ struct ToolDefaultsInspector: View {
                 }
                 Row(label: "Size") {
                     TextField("", value: $c.newTextSize, format: .number).textFieldStyle(.roundedBorder).frame(width: 60)
+                    UnitLabel("pt")
                     Stepper("", value: $c.newTextSize, in: 1...400).labelsHidden()
                 }
                 Row(label: "Colour") {
@@ -1045,6 +1053,7 @@ struct TabOrderInspector: View {
     private func symbol(for a: PDFAnnotation) -> String {
         switch a.kind {
         case "Text Field": return Tool.textField.symbol
+        case "Text Area": return Tool.textArea.symbol
         case "Checkbox": return Tool.checkbox.symbol
         case "Radio Button": return Tool.radio.symbol
         case "Dropdown": return Tool.dropdown.symbol

@@ -28,10 +28,12 @@ enum AnnotationFactory {
             let b = PDFBorder(); b.lineWidth = 0
             a.border = b
             return a
-        case .textField:
+        case .textField, .textArea:
             let a = widget(rect, .text, name: c.uniqueFieldName("Text"))
             a.widgetStringValue = ""
-            a.font = NSFont(name: "Helvetica", size: max(8, min(12, rect.height * 0.6))) ?? .systemFont(ofSize: 12)
+            a.isMultiline = tool == .textArea
+            let size = tool == .textArea ? 11 : max(8, min(12, rect.height * 0.6))
+            a.font = NSFont(name: "Helvetica", size: size) ?? .systemFont(ofSize: size)
             a.fontColor = .black
             a.alignment = .left
             return a

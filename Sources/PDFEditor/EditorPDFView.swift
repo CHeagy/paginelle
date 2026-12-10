@@ -98,6 +98,7 @@ final class EditorPDFView: PDFView {
     override func annotationsChanged(on page: PDFPage) {
         super.annotationsChanged(on: page)
         sharpenAnnotationsSoon()
+        overlay.syncInlineEditor()
     }
 
     override func viewDidChangeBackingProperties() {

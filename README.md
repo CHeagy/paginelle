@@ -42,12 +42,12 @@ command is also in the menu bar.
 
 | Area | What you can do |
 | --- | --- |
-| **Page text** | Click a line with *Edit Text & Images* (⌃⌘3) to edit it in place. Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, turn it with its round handle or the Rotation field, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
+| **Page text** | Click text with *Edit Text & Images* (⌃⌘3) to edit it in place. A paragraph wrapped over several lines (or a line in a table cell) is edited as a whole, outlined when you point at it: Return starts a new line, ⌘Return or a click elsewhere finishes, and the text is wrapped again to the paragraph's width, or the cell's, in its own font, size and line spacing. Lines that ended early and list items keep their line breaks. When the file's copy of the font lacks a character you type, the paragraph is set in the installed font of that name (Office's fonts, such as Calibri, are used when Microsoft Office is installed). Change its font, style, size and colour in the inspector, drag it or nudge it with the arrow keys, turn it with its round handle or the Rotation field, or delete it. Click empty space to add new text. Find and Replace works across the whole document. |
 | **Page images** | Select, move, resize, rotate or delete images drawn on the page. Insert new images from a file, or drop one on the page. |
 | **Parts of a page** | *Select Area* (⌃⌘4): drag across any part of a page, such as part of a scan, then drag the selection to move what's in it, or Cut, Copy or Delete it. Pictures are split at the edge of the selection, so the part you take is really gone from where it was. Paste puts a copied area, or a picture or PDF copied from another app, on any page. |
 | **Form fields** | Text fields, text areas (multi-line text fields, where Return starts a new line), checkboxes, radio buttons, drop-downs, list boxes and push buttons. Set name, tooltip, read-only, required, default value, max length, multi-line, comb, alignment, choices, export values and appearance. Turn text fields in quarter turns with the round handle or the inspector, and fill them in turned. |
 | **Tab order** | *Tab Order* (⌃⌘T) numbers every field on the page and draws the path Tab takes. Click fields in the order you want; Option-click a field to carry on after it. Drag rows in the inspector or right-click one to move it, or sort the page by rows or columns. A radio group counts as one stop. |
-| **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. Type in a text box on the page: Return starts a new line, the box grows to fit, and ⌘Return or a click elsewhere finishes. |
+| **Annotations** | Text boxes, notes, highlight, underline, strikethrough, freehand drawing, rectangles, ovals, lines, arrows and links. Move, resize, restyle, copy and paste, duplicate. Text boxes can be turned to any angle. Type in a text box on the page: Return starts a new line, the box grows to fit, and ⌘Return or a click elsewhere finishes. Text boxes have a Line spacing setting (single, 1.15, 1.5, double or any multiple). |
 | **Pages** | Insert blank pages or pages from other PDFs, delete, rotate, reorder by dragging thumbnails or with Move Page Up/Down (⌥⌘↑ / ⌥⌘↓), and crop (a banner and an outline on the page show crop mode; Esc cancels). |
 | **Viewing** | Zoom with ⌘ and the scroll wheel (or a two-finger scroll), about the pointer, in any tool; or with ⌘+ / ⌘− and the ribbon's View tab. Annotations stay sharp at every zoom. Sizes and positions are in points (1/72 inch, a pixel at 100%) unless you choose millimetres, centimetres or inches, from View → Units or by clicking a unit in the inspector. |
 | **Document** | Title, author, subject and keywords. Export a flattened copy (annotations burned in) or a password-protected copy. Print. |
@@ -99,14 +99,16 @@ Copy puts the area on the clipboard as a one-page PDF (and as a picture for
 apps that only take images). Pasting it draws that PDF on the page as a form
 XObject, so text stays text.
 
-## How turned text boxes are saved
+## How turned and spaced text boxes are saved
 
-PDF text boxes have no standard way to say they are turned by any angle; a
-viewer draws whatever appearance the file gives it. A turned box keeps its
+PDF text boxes have no standard way to say they are turned by any angle, or
+to set their line spacing; a viewer draws whatever appearance the file gives it. A turned box keeps its
 angle and unturned size in private keys, and on saving it gets an appearance
 drawn turned, so Preview, Acrobat and browsers show it turned. Its rectangle
 in the file is the area the turned box covers. An app that rewrites the box
-(for example by editing its text) will draw it upright again.
+(for example by editing its text) will draw it upright again. Line spacing
+works the same way: it is kept in a private key and drawn into the box's
+appearance, so other viewers show it, until another app rewrites the box.
 
 Text fields turn in quarter turns, stored as the standard `/MK /R` setting,
 which Acrobat and browser viewers use to draw the field turned, including

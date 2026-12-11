@@ -189,6 +189,16 @@ struct AnnotationInspector: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 120)
                 }
                 Row(label: "Border width") { LengthField(points: Double(a.borderWidth)) { c.set(a, \.borderWidth, CGFloat(max(0, min($0, Double(min(a.bounds.width, a.bounds.height)) / 2))), actionName: "Border") } }
+                Row(label: "Line spacing") {
+                    NumberField(value: Double(a.lineSpacing), format: "%.2f") { c.setLineSpacing(a, to: CGFloat($0)) }
+                    Menu {
+                        ForEach([("Single", 1.0), ("1.15", 1.15), ("1.5", 1.5), ("Double", 2.0)], id: \.1) { name, v in
+                            Button(name) { c.setLineSpacing(a, to: CGFloat(v)) }
+                        }
+                    } label: { Text("lines") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Line spacing, as a multiple of single spacing")
+                }
                 RotationRow(angle: Double(TurnGeometry.normalised(a.turn))) { d in c.turnTextBox(a, to: a.turn + CGFloat(d)) }
             case "Square", "Circle":
                 Row(label: "Stroke") { ColorPicker("", selection: c.colorBinding(a, \.color, "Stroke Colour")).labelsHidden() }

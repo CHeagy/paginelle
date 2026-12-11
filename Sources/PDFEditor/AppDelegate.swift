@@ -1,9 +1,13 @@
 import AppKit
+import PDFCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Creating the controller early makes it the shared one.
         _ = DocumentController()
+        // Office's fonts stand in for the ones Office documents name; finding
+        // them takes a moment, so do it now rather than at the first edit.
+        DispatchQueue.global(qos: .utility).async { FontMatcher.registerOfficeFonts() }
         Theme.apply()
         _ = FieldRotation.install
         NSApp.mainMenu = MainMenu.build()

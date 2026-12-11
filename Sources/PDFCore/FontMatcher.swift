@@ -35,13 +35,40 @@ public enum FontMatcher {
             "CourierNew-Bold": "CourierNewPS-BoldMT", "Symbol": "Symbol", "ZapfDingbats": "ZapfDingbatsITC",
         ]
         if let a = aliases[dashed] { candidates.insert(a, at: 0) }
-        for c in candidates {
-            let f = CTFontCreateWithName(c as CFString, size, nil)
-            let ps = CTFontCopyPostScriptName(f) as String
-            if normalize(ps) == normalize(c) { return f }
+        func find() -> CTFont? {
+            for c in candidates {
+                let f = CTFontCreateWithName(c as CFString, size, nil)
+                let ps = CTFontCopyPostScriptName(f) as String
+                if normalize(ps) == normalize(c) { return f }
+            }
+            return nil
         }
+        if let f = find() { return f }
+        // Many PDFs are made in Office, whose fonts (Calibri, Cambria and
+        // the rest) come inside the Office apps rather than with macOS.
+        if registerOfficeFonts() { return find() }
         return nil
     }
+
+    private static let officeFontsRegistered: Bool = {
+        var urls: [URL] = []
+        let fm = FileManager.default
+        for app in ["Word", "Excel", "PowerPoint", "Outlook", "OneNote"] {
+            let dir = URL(fileURLWithPath: "/Applications/Microsoft \(app).app/Contents/Resources/DFonts")
+            guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
+            urls = names.filter { ["ttf", "otf", "ttc"].contains(($0 as NSString).pathExtension.lowercased()) }
+                .map { dir.appendingPathComponent($0) }
+            break
+        }
+        guard !urls.isEmpty else { return false }
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, false, nil)
+        return true
+    }()
+
+    /// Makes Office's own fonts available to this app, once. Returns
+    /// whether there were any.
+    @discardableResult
+    public static func registerOfficeFonts() -> Bool { officeFontsRegistered }
 
     /// Best available stand-in: the installed font if there is one, otherwise a
     /// system font of the same kind (serif, sans or monospaced; bold; italic).

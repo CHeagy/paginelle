@@ -214,7 +214,7 @@ public final class EditablePage {
         restore(after: run, font: false, color: false)
     }
 
-    private func replacement(for run: TextRun, line: TextLine, edit: TextEdit, ctx: EditContext) throws -> String {
+    func replacement(for run: TextRun, line: TextLine, edit: TextEdit, ctx: EditContext, forceStandIn: Bool = false) throws -> String {
         let text = edit.text ?? line.text
         var fs = run.state.text.fontSize
         if let v = edit.visualFontSize, line.visualFontSize > 0 {
@@ -240,7 +240,7 @@ public final class EditablePage {
         let th = run.state.text.hScale
 
         // Keep the original font when it has every character and no other font was asked for.
-        if edit.fontName == nil, let codes = run.font.encode(text) {
+        if edit.fontName == nil, !forceStandIn, let codes = run.font.encode(text) {
             s += "/\(PDFEscape.name(run.font.resourceName)) \(PDFSerializer.formatNumber(fs)) Tf "
             s += "\(startTm.operandString) Tm "
             var hex = Data()
@@ -280,6 +280,10 @@ final class EditContext {
     private var addedXObjects: [Int: [String: PDFObject]] = [:]   // unit -> name -> ref
     private var importMemos: [ObjectIdentifier: [Int: ObjRef]] = [:]
     private var importedFontNames: [Int: [ObjRef: String]] = [:]
+    /// Files typeset text came from, kept for as long as `importMemos` is
+    /// keyed by their identity: a freed file's address can be reused by the
+    /// next one, which would then be taken for it.
+    private var typesetSources: [PDFFile] = []
 
     init(page: EditablePage) {
         self.page = page
@@ -332,6 +336,7 @@ final class EditContext {
     func typeset(_ text: String, font: CTFont, tfSize: Double, hScale: Double, startTm: CGAffineTransform, unitIndex: Int) throws -> String {
         let rendered = try RenderedText(text: text, font: font)
         let source = rendered.file
+        typesetSources.append(source)
         var memo = importMemos[ObjectIdentifier(source)] ?? [:]
         var s = ""
         for seg in rendered.segments {

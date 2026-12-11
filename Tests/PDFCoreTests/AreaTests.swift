@@ -303,3 +303,69 @@ private func encryptedPDF(permissions: UInt, openPassword: String? = nil) -> Dat
     #expect(check.page(at: 0)?.annotations.first?.contents == "First\nSecond\nThird")
     #expect(check.page(at: 0)?.annotations.first?.alignment == .center)
 }
+
+// MARK: - Paragraphs
+
+/// A note in a table cell: three wrapped lines of Helvetica 9 under a
+/// bold heading, the second line ending in a hyphenated reference, and a
+/// rule on each side.
+func makeParagraphPDF() -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let ctx = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+    ctx.beginPDFPage(nil)
+    ctx.setLineWidth(1)
+    ctx.stroke(CGRect(x: 40, y: 100, width: 300, height: 160))
+    func draw(_ s: String, _ font: String, _ size: CGFloat, _ y: CGFloat) {
+        let f = CTFontCreateWithName(font as CFString, size, nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f]))
+        ctx.textPosition = CGPoint(x: 43, y: y)
+        CTLineDraw(line, ctx)
+    }
+    draw("CORRECTIVE ACTION:", "Helvetica-Bold", 7, 250)
+    draw("Replaced the left landing light lamp and checked the circuit", "Helvetica", 9, 236)
+    draw("per the maintenance manual chapter 33-40-", "Helvetica", 9, 225)
+    draw("01. Operational check good.", "Helvetica", 9, 214)
+    draw("• Second item on its own line.", "Helvetica", 9, 203)
+    ctx.endPDFPage()
+    ctx.closePDF()
+    return data as Data
+}
+
+@Test func findsAndRewrapsParagraph() throws {
+    let ep = try EditablePage(data: makeParagraphPDF())
+    let middle = try #require(ep.lines.first { $0.text.hasPrefix("per the") })
+    let p = ep.paragraph(around: middle)
+    #expect(p.rows.count == 4)
+    #expect(p.text == "Replaced the left landing light lamp and checked the circuit per the maintenance manual chapter 33-40-01. Operational check good.\n• Second item on its own line.")
+    #expect(abs(p.leading - 11) < 0.1)
+    // The cell's right rule (x 340), less the same 3 pt the text keeps from the left one.
+    #expect(abs(p.wrapWidth - 294) < 1)
+
+    let longer = p.text.replacingOccurrences(of: "left landing light lamp", with: "left and right landing light lamps and the taxi light lamp")
+    let out = try EditablePage(data: try ep.apply(text: longer, to: p))
+    let rows = out.lines.filter { $0.visualFontSize > 8 }.sorted { $0.baselineStart.y > $1.baselineStart.y }
+    #expect(rows.count == 4, "\(rows.map(\.text))")
+    // Same font, size, left edge and spacing; every line within the cell.
+    for (i, r) in rows.enumerated() {
+        #expect(r.font.baseFont.hasSuffix("Helvetica"))
+        #expect(abs(r.visualFontSize - 9) < 0.01)
+        #expect(abs(r.baselineStart.x - 43) < 0.01)
+        #expect(abs(r.baselineStart.y - (236 - 11 * CGFloat(i))) < 0.01)
+        #expect(r.bounds.maxX < 340)
+    }
+    #expect(rows.last?.text == "• Second item on its own line.")
+    // "x" isn't in the file's copy of the font, so the whole block is set in
+    // the stand-in; every line must still read back as typed.
+    #expect(rows.map(\.text).joined(separator: " ").replacingOccurrences(of: " • ", with: "\n• ") == longer)
+    // The heading isn't part of it and stays put.
+    #expect(out.lines.contains { $0.text == "CORRECTIVE ACTION:" })
+    let again = out.paragraph(around: rows[0])
+    #expect(again.text == longer, "\(again.text)")
+}
+
+@Test func recognisesListItems() {
+    #expect(EditablePage.startsListItem("• item"))
+    #expect(EditablePage.startsListItem("2. next"))
+    #expect(!EditablePage.startsListItem("Removed the"))
+}

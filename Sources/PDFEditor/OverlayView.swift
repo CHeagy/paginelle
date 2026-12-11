@@ -90,6 +90,8 @@ private enum RotateTarget {
 private final class InlineEditor {
     enum Kind {
         case line(TextLine)
+        /// A block of page text, rewritten and wrapped as a whole.
+        case paragraph(TextParagraph)
         case newText(CGPoint)
         case freeText(PDFAnnotation)
         /// Filling in a turned text field.
@@ -111,7 +113,7 @@ private final class InlineEditor {
     /// Whether Return starts a new line rather than finishing.
     var takesLineBreaks: Bool {
         switch kind {
-        case .freeText: return true
+        case .freeText, .paragraph: return true
         case .field(let a): return a.isMultiline
         default: return false
         }
@@ -129,6 +131,9 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     weak var pdfView: EditorPDFView!
     private var drag: Drag = .none
     private var hoverLine: Int?
+    /// The block the hovered line belongs to, outlined so it's clear a
+    /// click edits all of it.
+    private var hoverBlock: CGRect?
     private var hoverImage: Int?
     private var hoverPage: PDFPage?
     private var inline: InlineEditor?
@@ -209,7 +214,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         commitInlineEditor()
         drag = .none
         cropMode = false
-        hoverLine = nil; hoverImage = nil
+        hoverLine = nil; hoverImage = nil; hoverBlock = nil
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
@@ -510,7 +515,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 let off = CGSize(width: end.x - start.x, height: end.y - start.y)
                 controller.applyTextEdit(TextEdit(offset: off), to: line, on: page, actionName: "Move Text")
             } else if line.notEditableReason == nil {
-                beginEditing(.line(line), on: page, clickAt: start)
+                beginEditing(editKind(for: line, on: page), on: page, clickAt: start)
             } else {
                 controller.presentError(line.notEditableReason!)
             }
@@ -724,6 +729,11 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
         if line != hoverLine || image != hoverImage || page !== hoverPage {
             hoverLine = line; hoverImage = image; hoverPage = page
+            hoverBlock = nil
+            if let page, let id = line, let l = controller.editablePage(for: page)?.lines.first(where: { $0.id == id }),
+               case .paragraph(let para) = editKind(for: l, on: page) {
+                hoverBlock = para.bounds
+            }
             needsDisplay = true
         }
         if image != nil { NSCursor.openHand.set() } else { NSCursor.iBeam.set() }
@@ -775,7 +785,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             cropMode = false
         case 36:
             if case .line(let page, let line)? = controller.contentSelection {
-                beginEditing(.line(line), on: page)
+                beginEditing(editKind(for: line, on: page), on: page)
             } else if let a = controller.selectedAnnotation, a.type == "FreeText", let page = a.page {
                 beginEditing(.freeText(a), on: page)
             }
@@ -905,6 +915,15 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     // MARK: Inline text editing
 
+    /// Editing a line of page text edits the block it's part of, when the
+    /// page is upright and the text level; otherwise just the line.
+    private func editKind(for line: TextLine, on page: PDFPage) -> InlineEditor.Kind {
+        guard page.rotation % 360 == 0, abs(line.angle) < 0.5, line.notEditableReason == nil,
+              let ep = controller.editablePage(for: page) else { return .line(line) }
+        let p = ep.paragraph(around: line)
+        return p.isBlock || p.wrapWidth.isFinite ? .paragraph(p) : .line(line)
+    }
+
     private func beginEditing(_ kind: InlineEditor.Kind, on page: PDFPage, clickAt: CGPoint? = nil) {
         commitInlineEditor()
         let field = NSTextField()
@@ -928,6 +947,20 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             let c = line.color
             field.textColor = NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1)
             pageRect = line.bounds
+        case .paragraph(let p):
+            field.stringValue = p.text
+            size = CGFloat(p.visualFontSize)
+            font = FontMatcher.ctFont(forPDFName: p.first.font.baseFont, flags: p.first.font.flags, size: 12) as NSFont
+            let c = p.first.color
+            field.textColor = NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1)
+            field.cell?.wraps = true
+            field.cell?.isScrollable = false
+            field.usesSingleLineMode = false
+            // The field's text sits about 3 pt in from its edges.
+            let b = p.bounds
+            let left = p.first.baselineStart.x + CGFloat(p.lineStart)
+            let width = p.wrapWidth.isFinite ? CGFloat(p.wrapWidth) : b.maxX - left
+            pageRect = CGRect(x: left - 3, y: b.minY - 2, width: width + 6, height: b.height + 4)
         case .newText(let pt):
             field.stringValue = ""
             size = CGFloat(controller.newTextSize)
@@ -968,6 +1001,8 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         layoutInlineEditor()
         window?.makeFirstResponder(field)
         if field.frameCenterRotation != 0 { (field.currentEditor() as? NSTextView)?.drawsBackground = false }
+        // Line spacing and the like are set on the open editor's text.
+        if case .freeText = kind { syncInlineEditor() }
         if let editor = field.currentEditor() {
             let count = (field.stringValue as NSString).length
             var loc = count
@@ -980,6 +1015,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 let along = (click.x - line.baselineStart.x) * dir.dx + (click.y - line.baselineStart.y) * dir.dy
                 let frac = length > 0 ? along / length : 1
                 loc = max(0, min(count, Int((frac * CGFloat(count)).rounded())))
+            }
+            if let click = clickAt, case .paragraph = kind, let tv = editor as? NSTextView {
+                let p = tv.convert(pdfView.overlayPoint(click, on: page), from: self)
+                loc = max(0, min(count, tv.characterIndexForInsertion(at: p)))
             }
             editor.selectedRange = NSRange(location: loc, length: 0)
         }
@@ -997,6 +1036,26 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         case .freeText(let a) where a.turn != 0: turned = (a.unturnedBox, a.turn)
         case .field(let a): turned = (a.unturnedFieldBox, CGFloat(a.fieldTurn))
         default: break
+        }
+        if case .paragraph(let p) = ed.kind {
+            let needed = fittedHeight(ed)
+            if needed > ed.pageRect.height + 0.5 {
+                ed.pageRect = CGRect(x: ed.pageRect.minX, y: ed.pageRect.maxY - needed, width: ed.pageRect.width, height: needed)
+            }
+            ed.field.frameCenterRotation = 0
+            ed.field.frame = pdfView.overlayRect(ed.pageRect, on: ed.page)
+            // Space the lines as the page does.
+            if let tv = ed.field.currentEditor() as? NSTextView, let storage = tv.textStorage {
+                let para = NSMutableParagraphStyle()
+                para.minimumLineHeight = CGFloat(p.leading) * scale
+                para.maximumLineHeight = CGFloat(p.leading) * scale
+                if (storage.length == 0 ? tv.typingAttributes[.paragraphStyle] : storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil)) as? NSParagraphStyle != para {
+                    storage.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: storage.length))
+                    tv.defaultParagraphStyle = para
+                    tv.typingAttributes[.paragraphStyle] = para
+                }
+            }
+            return
         }
         if case .freeText = ed.kind, turned == nil {
             // Grow the box to fit the text, keeping its top edge.
@@ -1065,13 +1124,17 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         case .freeText(let a), .field(let a): alignment = a.alignment
         default: return
         }
+        let spacing: CGFloat
+        if case .freeText(let a) = ed.kind { spacing = a.lineSpacing } else { spacing = 0 }
         var mixed = false
         storage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: storage.length)) { v, _, stop in
-            if (v as? NSParagraphStyle)?.alignment ?? .natural != alignment { mixed = true; stop.pointee = true }
+            let p = v as? NSParagraphStyle
+            if p?.alignment ?? .natural != alignment || (p?.lineHeightMultiple ?? 0) != spacing { mixed = true; stop.pointee = true }
         }
         guard mixed else { return }
         let para = NSMutableParagraphStyle()
         para.alignment = alignment
+        para.lineHeightMultiple = spacing
         storage.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: storage.length))
         editor.defaultParagraphStyle = para
         editor.typingAttributes[.paragraphStyle] = para
@@ -1083,10 +1146,21 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         var text = ed.field.stringValue
         // An empty last line still takes room.
         if text.isEmpty || text.hasSuffix("\n") { text += " " }
+        var attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let para = NSMutableParagraphStyle()
+        switch ed.kind {
+        case .paragraph(let p):
+            para.minimumLineHeight = CGFloat(p.leading)
+            para.maximumLineHeight = CGFloat(p.leading)
+        case .freeText(let a):
+            para.lineHeightMultiple = a.lineSpacing
+        default: break
+        }
+        attrs[.paragraphStyle] = para
         let r = (text as NSString).boundingRect(
             with: CGSize(width: max(10, ed.pageRect.width - 6), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font])
+            attributes: attrs)
         return ceil(r.height) + 6
     }
 
@@ -1128,6 +1202,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
         let para = NSMutableParagraphStyle()
         para.alignment = a.alignment
+        if case .freeText = ed.kind { para.lineHeightMultiple = a.lineSpacing }
         var attrs: [NSAttributedString.Key: Any] = [.paragraphStyle: para, .foregroundColor: colour]
         if let font = ed.field.font { attrs[.font] = font }
         storage.addAttributes(attrs, range: NSRange(location: 0, length: storage.length))
@@ -1174,6 +1249,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         case .line(let line):
             if text != line.text {
                 controller.applyTextEdit(TextEdit(text: text), to: line, on: ed.page, actionName: "Edit Text")
+            }
+        case .paragraph(let p):
+            if text != p.text {
+                controller.applyParagraphEdit(text, to: p, on: ed.page)
             }
         case .newText(let pt):
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1583,6 +1662,16 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 p.lineWidth = hovered ? 1 : 0.5
                 p.stroke()
             }
+            if page === hoverPage, let block = hoverBlock, inline == nil {
+                let r = pdfView.overlayRect(block, on: page).insetBy(dx: -3, dy: -3)
+                Theme.blue.withAlphaComponent(0.05).setFill()
+                r.fill()
+                Theme.blue.withAlphaComponent(0.6).setStroke()
+                let p = NSBezierPath(roundedRect: r, xRadius: 2, yRadius: 2)
+                p.lineWidth = 1
+                p.setLineDash([4, 2], count: 2, phase: 0)
+                p.stroke()
+            }
             for img in ep.images {
                 let r = pdfView.overlayRect(img.bounds, on: page)
                 let hovered = page === hoverPage && img.id == hoverImage
@@ -1597,6 +1686,10 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         if let ed = inline, case .line(let line) = ed.kind {
             NSColor.white.setFill()
             pdfView.overlayRect(line.bounds, on: ed.page).insetBy(dx: -1, dy: -1).fill()
+        }
+        if let ed = inline, case .paragraph(let p) = ed.kind {
+            NSColor.white.setFill()
+            for l in p.lines { pdfView.overlayRect(l.bounds, on: ed.page).insetBy(dx: -1, dy: -1).fill() }
         }
         if let sel = controller.contentSelection, inline == nil {
             let corners: [CGPoint]

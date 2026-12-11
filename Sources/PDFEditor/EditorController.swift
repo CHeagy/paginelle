@@ -457,6 +457,15 @@ final class EditorController {
         }
     }
 
+    /// Rewrites a block of page text, wrapped to the block's width.
+    func applyParagraphEdit(_ text: String, to p: TextParagraph, on page: PDFPage) {
+        let anchor = CGPoint(x: p.first.bounds.minX + 1, y: p.first.bounds.midY)
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Delete Text" : "Edit Text"
+        if let newPage = editContent(of: page, actionName: name, { try $0.apply(text: text, to: p) }) {
+            reselectLine(on: newPage, near: anchor)
+        }
+    }
+
     func addText(_ text: String, at point: CGPoint, on page: PDFPage) {
         let c = newTextColor.usingColorSpace(.deviceRGB) ?? .black
         let color = RGBColor(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent))

@@ -5,7 +5,7 @@ import PDFCore
 // Turned text boxes.
 //
 // PDF text boxes (FreeText annotations) have no standard way to say they are
-// turned by any angle; viewers draw whatever appearance stream the file
+// turned by any angle, or for line spacing; viewers draw whatever appearance stream the file
 // gives them. So a turned box keeps its angle and unturned size in private
 // keys, the app draws it itself, and on saving each one gets an appearance
 // that draws it turned. Its /Rect is the box around the turned shape. Other
@@ -16,6 +16,8 @@ extension PDFAnnotationKey {
     static let editorAngle = PDFAnnotationKey(rawValue: "/PDFEditorAngle")
     static let editorSize = PDFAnnotationKey(rawValue: "/PDFEditorSize")
     static let editorID = PDFAnnotationKey(rawValue: "/PDFEditorID")
+    /// Line height as a multiple of the font's own (1 is single spacing).
+    static let editorLineSpacing = PDFAnnotationKey(rawValue: "/PDFEditorLineSpacing")
 }
 
 extension PDFAnnotation {
@@ -37,6 +39,17 @@ extension PDFAnnotation {
     }
 
     var canTurn: Bool { type == "FreeText" }
+
+    /// A text box's line spacing, as a multiple of single spacing.
+    var lineSpacing: CGFloat {
+        (value(forAnnotationKey: .editorLineSpacing) as? NSNumber).map { CGFloat($0.doubleValue) } ?? 1
+    }
+
+    /// Whether the app draws this text box itself: it's turned, or spaced
+    /// in a way PDFKit can't draw.
+    var needsOwnDrawing: Bool {
+        type == "FreeText" && (value(forAnnotationKey: .editorAngle) != nil || value(forAnnotationKey: .editorLineSpacing) != nil)
+    }
 
     /// Whether the annotation has a colour (/C) of its own.
     var hasBackground: Bool {
@@ -103,8 +116,23 @@ final class TurnedTextBox: PDFAnnotation {
             nb.dashPattern = b.dashPattern
             border = nb
         }
+        if let s = a.value(forAnnotationKey: .editorLineSpacing) as? NSNumber {
+            setValue(s, forAnnotationKey: .editorLineSpacing)
+        }
         setValue(UUID().uuidString as NSString, forAnnotationKey: .editorID)
         setGeometry(box: box, angle: angle)
+    }
+
+    /// An upright box's size follows its bounds, so moving or resizing it
+    /// like any other text box keeps the two in step.
+    override var bounds: CGRect {
+        get { super.bounds }
+        set {
+            super.bounds = newValue
+            if turn == 0 {
+                setValue([NSNumber(value: Double(newValue.width)), NSNumber(value: Double(newValue.height))] as NSArray, forAnnotationKey: .editorSize)
+            }
+        }
     }
 
     required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -153,11 +181,11 @@ final class TurnedTextBox: PDFAnnotation {
         for i in 0..<pdf.pageCount {
             guard let page = pdf.page(at: i) else { continue }
             let all = page.annotations
-            guard let first = all.firstIndex(where: { $0.type == "FreeText" && !($0 is TurnedTextBox) && $0.value(forAnnotationKey: .editorAngle) != nil }) else { continue }
+            guard let first = all.firstIndex(where: { !($0 is TurnedTextBox) && $0.needsOwnDrawing }) else { continue }
             let tail = Array(all[first...])
             for a in tail { page.removeAnnotation(a) }
             for a in tail {
-                if a.type == "FreeText", !(a is TurnedTextBox), a.value(forAnnotationKey: .editorAngle) != nil {
+                if !(a is TurnedTextBox), a.needsOwnDrawing {
                     page.addAnnotation(TurnedTextBox(copying: a, box: a.unturnedBox, angle: a.turn))
                 } else {
                     page.addAnnotation(a)
@@ -198,6 +226,7 @@ enum TextBoxArt {
         guard let text = a.contents, !text.isEmpty else { return }
         let para = NSMutableParagraphStyle()
         para.alignment = a.alignment
+        para.lineHeightMultiple = a.lineSpacing
         let attrs: [NSAttributedString.Key: Any] = [
             .font: a.font ?? NSFont(name: "Helvetica", size: 12) ?? .systemFont(ofSize: 12),
             .foregroundColor: a.fontColor ?? .black,
@@ -222,6 +251,27 @@ extension EditorController {
         } else if angle != 0 {
             let t = TurnedTextBox(copying: a, box: a.bounds, angle: angle)
             replace(a, with: t, actionName: "Rotate")
+            selectedAnnotation = t
+        }
+    }
+
+    /// Sets a text box's line spacing. An ordinary text box becomes one the
+    /// app draws itself (a `TurnedTextBox` that isn't turned), since PDFKit
+    /// can't space lines.
+    func setLineSpacing(_ a: PDFAnnotation, to value: CGFloat) {
+        let v = max(0.5, min(4, (value * 100).rounded() / 100))
+        guard abs(v - a.lineSpacing) > 0.001 else { return }
+        if let t = a as? TurnedTextBox {
+            let old = t.lineSpacing
+            t.setValue(NSNumber(value: Double(v)), forAnnotationKey: .editorLineSpacing)
+            undoManager?.registerUndo(withTarget: self) { $0.setLineSpacing(t, to: old) }
+            undoManager?.setActionName("Line Spacing")
+            if let page = t.page { pdfView?.annotationsChanged(on: page) }
+            changed()
+        } else {
+            let t = TurnedTextBox(copying: a, box: a.bounds, angle: 0)
+            t.setValue(NSNumber(value: Double(v)), forAnnotationKey: .editorLineSpacing)
+            replace(a, with: t, actionName: "Line Spacing")
             selectedAnnotation = t
         }
     }

@@ -171,6 +171,9 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     // MARK: Plumbing
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        // The overlay covers the whole PDF view, scroll bars included;
+        // clicks on a scroll bar are the scroll bar's.
+        if isOverScroller(convert(point, from: superview)) { return nil }
         if controller.tool == .browse && !cropMode {
             // PDFKit fills in forms itself, except turned text fields, which
             // it would edit upright.
@@ -178,6 +181,15 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             return takesFormClick(at: convert(point, from: superview)) ? self : nil
         }
         return super.hitTest(point)
+    }
+
+    /// Whether an overlay point is on one of the PDF view's scroll bars.
+    private func isOverScroller(_ p: CGPoint) -> Bool {
+        guard let sv = pdfView?.scrollView else { return false }
+        for case let s? in [sv.horizontalScroller, sv.verticalScroller] where !s.isHidden {
+            if s.convert(s.bounds, to: self).contains(p) { return true }
+        }
+        return false
     }
 
     /// In the Read tool, whether a click at this overlay point is the
@@ -689,6 +701,14 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if isOverScroller(p) {
+            if hoverLine != nil || hoverImage != nil {
+                hoverLine = nil; hoverImage = nil; hoverBlock = nil
+                needsDisplay = true
+            }
+            NSCursor.arrow.set()
+            return
+        }
         if cropMode {
             let page = pdfView.page(atOverlayPoint: p)
             if page !== cropHoverPage {
@@ -740,6 +760,7 @@ final class OverlayView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func cursorUpdate(with event: NSEvent) {
+        if isOverScroller(convert(event.locationInWindow, from: nil)) { NSCursor.arrow.set(); return }
         if cropMode || controller.tool == .selectArea { NSCursor.crosshair.set() }
         else if controller.tool == .editContent { NSCursor.iBeam.set() } else { super.cursorUpdate(with: event) }
     }
